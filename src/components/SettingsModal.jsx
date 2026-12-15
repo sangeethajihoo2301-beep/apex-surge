@@ -144,14 +144,19 @@ export function SettingsModal({ open, onClose }) {
       const diag = await getNotificationDiagnostics();
       const deviceId = diag.deviceId || getOrCreateDeviceId();
       let serverStatus = null;
-      try {
-        const res = await fetch(`/api/push-status?deviceId=${encodeURIComponent(deviceId)}`, {
-          cache: "no-store",
-        });
-        if (res.ok) {
-          serverStatus = await res.json();
-        }
-      } catch {}
+      if (!isNativeApp) {
+        try {
+          const { fetchWithTimeout } = await import("@/utils/fetchWithTimeout");
+          const res = await fetchWithTimeout(
+            `/api/push-status?deviceId=${encodeURIComponent(deviceId)}`,
+            { cache: "no-store" },
+            4000
+          );
+          if (res.ok) {
+            serverStatus = await res.json();
+          }
+        } catch {}
+      }
       setPushDiag({ ...diag, serverStatus });
       if (diag.permission) setPermStatus(diag.permission);
     } catch {}
@@ -168,7 +173,7 @@ export function SettingsModal({ open, onClose }) {
           cachedCount += keys.length;
         }
       }
-      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      if (!isNativeApp && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
         const controller = navigator.serviceWorker.controller || (await navigator.serviceWorker.ready.then((r) => r?.active).catch(() => null));
         if (controller) {
           const swStats = await new Promise((resolve) => {

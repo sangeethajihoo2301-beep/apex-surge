@@ -12,10 +12,19 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { initLocalReminderEngine } from "./utils/localReminderEngine";
 import { installRecheckFocusLifecycleListeners } from "./utils/recheckFocusTracker";
+import { Capacitor } from "@capacitor/core";
 import { initNativeAutoUpdater } from "@/lib/nativeUpdater";
 import { initNativeStudyAlarms } from "@/lib/nativeAlarms";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import PageNotFound from "./lib/PageNotFound";
+
+const IS_NATIVE_CAPACITOR = (() => {
+  try {
+    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+})();
 
 const UserNameModal = lazyWithRetry(() => import("./components/UserNameModal").then((m) => ({ default: m.UserNameModal })));
 const Syllabus = lazyWithRetry(() => import("./pages/Syllabus"));
@@ -42,12 +51,12 @@ const AuthenticatedApp = () => {
       }
     };
     window.addEventListener("apex-start-reminder-task", handleStartReminderTask);
-    if ("serviceWorker" in navigator) {
+    if (!IS_NATIVE_CAPACITOR && "serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", handleSwMessage);
     }
     return () => {
       window.removeEventListener("apex-start-reminder-task", handleStartReminderTask);
-      if ("serviceWorker" in navigator) {
+      if (!IS_NATIVE_CAPACITOR && "serviceWorker" in navigator) {
         navigator.serviceWorker.removeEventListener("message", handleSwMessage);
       }
     };
@@ -91,25 +100,36 @@ const AuthenticatedApp = () => {
 
 function App() {
   useEffect(() => {
-    // 0. Native Android startup: ALWAYS notify CapacitorUpdater app is ready + arm offline native alarms
-    const cleanupNativeUpdater = initNativeAutoUpdater();
-    const cleanupNativeAlarms = initNativeStudyAlarms();
-
-    // 1. Start the 100% Offline Local Reminder & Notification Engine
-    const cleanupReminderEngine = initLocalReminderEngine();
     const cleanupRecheckTracker = installRecheckFocusLifecycleListeners();
+    let cleanupNativeUpdater = null;
+    let cleanupNativeAlarms = null;
+    let cleanupReminderEngine = null;
 
-    // 2. Defer IndexedDB background hydration until after the initial paint
-    const initTimer = setTimeout(async () => {
+    // 1. Non-blocking local IndexedDB memory cache hydration right after first paint
+    const idbTimer = setTimeout(async () => {
       try {
         await hydrateMemoryCacheFromIndexedDB();
         await migrateLocalStorageToIndexedDB();
       } catch (err) {
         console.warn("Storage background initialization:", err);
       }
-    }, 250);
+    }, 50);
+
+    // 2. Strictly defer native updater (notifyAppReady + GitHub latest.json check),
+    // native exact alarms, and background reminder engine until 1500ms after first paint
+    // so the Dashboard opens in <500ms even offline or on slow mobile data.
+    const deferredBootTimer = setTimeout(() => {
+      if (typeof window !== "undefined") {
+        window.__APEX_BOOT_DEFERRED_READY__ = true;
+      }
+      cleanupNativeUpdater = initNativeAutoUpdater();
+      cleanupNativeAlarms = initNativeStudyAlarms();
+      cleanupReminderEngine = initLocalReminderEngine();
+    }, 1500);
 
     return () => {
+      clearTimeout(idbTimer);
+      clearTimeout(deferredBootTimer);
       if (typeof cleanupNativeUpdater === "function") {
         cleanupNativeUpdater();
       }
@@ -122,7 +142,6 @@ function App() {
       if (typeof cleanupRecheckTracker === "function") {
         cleanupRecheckTracker();
       }
-      clearTimeout(initTimer);
     };
   }, []);
 

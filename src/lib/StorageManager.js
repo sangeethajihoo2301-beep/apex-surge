@@ -1,8 +1,18 @@
 import localforage from "localforage";
+import { Capacitor } from "@capacitor/core";
 import { toast } from "../components/ui/use-toast.js";
 import { getStorageItem } from "./offlineStorage.js";
 import { filterProgressOnly, FORBIDDEN_STRUCTURAL_KEYS, EPHEMERAL_RUNTIME_KEYS } from "./progressFilter.js";
 import { isProtectedProfileKey } from "../utils/profileStorage.js";
+import { fetchWithTimeout } from "../utils/fetchWithTimeout.js";
+
+const IS_NATIVE_CAPACITOR = (() => {
+  try {
+    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+})();
 
 const NON_SYNCED_LOCAL_KEYS = new Set([
   "lastUpdatedAt",
@@ -43,7 +53,7 @@ const scheduleDebouncedSync = (key, _value = undefined) => {
   try {
     if (typeof window !== "undefined" && typeof window.__triggerCloudSync === "function") {
       window.__triggerCloudSync(isPausedOrDraftKey);
-    } else {
+    } else if (typeof window !== "undefined" && window.__APEX_BOOT_DEFERRED_READY__) {
       import("./cloudSyncManager.js")
         .then((m) => m.scheduleCloudSync())
         .catch(() => {});
@@ -2059,12 +2069,18 @@ export async function batchWriteData(rawData) {
       if (typeof window.__HYDRATE_ALL_APP_STATE__ === "function") {
         window.__HYDRATE_ALL_APP_STATE__(filtered);
       }
-      // Also mirror to fast local server backup in background without blocking
-      fetch("/api/user-backup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ state: filtered, updatedAt: now }),
-      }).catch(() => {});
+      // Also mirror to fast local server backup in background without blocking (web only)
+      if (!IS_NATIVE_CAPACITOR) {
+        fetchWithTimeout(
+          "/api/user-backup",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ state: filtered, updatedAt: now }),
+          },
+          4000
+        ).catch(() => {});
+      }
     } catch {}
     setTimeout(() => {
       window.__APEX_IS_RESTORING__ = false;

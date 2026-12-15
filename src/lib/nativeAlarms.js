@@ -667,7 +667,7 @@ export function initNativeStudyAlarms() {
 
   const bootTimer = setTimeout(() => {
     scheduleAllNativeStudyAlarms({ requestPermission: true }).catch(() => {});
-  }, 1200);
+  }, 0);
 
   return () => {
     clearTimeout(bootTimer);

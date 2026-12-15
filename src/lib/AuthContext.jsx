@@ -1,6 +1,16 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { toast } from '@/components/ui/use-toast';
 import { flushAllSync } from './StorageManager';
+import { fetchWithTimeout } from '../utils/fetchWithTimeout.js';
+
+const IS_NATIVE_CAPACITOR = (() => {
+  try {
+    return typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+})();
 import {
   getStoredCachedSession,
   saveCachedSession,
@@ -265,18 +275,22 @@ export const AuthProvider = ({ children }) => {
           deviceTimestamp: authTs,
         };
 
-        if (typeof window !== "undefined") {
-          fetch("/api/user-backup", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: activeUser.email || "",
-              uid: activeUser.uid || "",
-              state: payload.state,
-              richnessScore: numericScore,
-              updatedAt: authTs,
-            }),
-          }).catch(() => {});
+        if (typeof window !== "undefined" && !IS_NATIVE_CAPACITOR) {
+          fetchWithTimeout(
+            "/api/user-backup",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email: activeUser.email || "",
+                uid: activeUser.uid || "",
+                state: payload.state,
+                richnessScore: numericScore,
+                updatedAt: authTs,
+              }),
+            },
+            4000
+          ).catch(() => {});
         }
 
         if (!syncMods.isQuotaExhausted()) {
@@ -655,7 +669,7 @@ export const AuthProvider = ({ children }) => {
     };
 
     if (typeof navigator === "undefined" || navigator.onLine) {
-      idleTimer = setTimeout(setupFirebaseAuth, 180);
+      idleTimer = setTimeout(setupFirebaseAuth, 1500);
     }
     if (typeof window !== "undefined") {
       window.addEventListener("online", handleReconnect);

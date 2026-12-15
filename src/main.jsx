@@ -137,6 +137,18 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !IS_NATIVE_
   } else {
     document.addEventListener('DOMContentLoaded', () => setTimeout(registerSW, 20), { once: true });
   }
+} else if (typeof window !== 'undefined' && 'serviceWorker' in navigator && IS_NATIVE_CAPACITOR) {
+  // Native Capacitor serves assets directly from local storage — never register a SW,
+  // and silently unregister any stale SW left over from an earlier build after first paint.
+  setTimeout(() => {
+    try {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        for (const reg of regs) {
+          reg.unregister().catch(() => {});
+        }
+      }).catch(() => {});
+    } catch {}
+  }, 1500);
 }
 
 // Global deferred prompt capture for in-app PWA install trigger
@@ -154,4 +166,13 @@ if (typeof window !== 'undefined') {
 
 createRoot(document.getElementById('root')).render(
   <App />
-)
+);
+
+// Immediately dismiss the static startup loader as soon as React commits the first frame
+if (typeof window !== 'undefined' && typeof window.__APEX_HIDE_INITIAL_LOADER__ === 'function') {
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => window.__APEX_HIDE_INITIAL_LOADER__?.());
+  } else {
+    setTimeout(() => window.__APEX_HIDE_INITIAL_LOADER__?.(), 0);
+  }
+}

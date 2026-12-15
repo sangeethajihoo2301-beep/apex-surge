@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
+import { fetchWithTimeout } from "../utils/fetchWithTimeout.js";
 
 const OTA_INSTALLED_VERSION_KEY = "apex_ota_installed_version_v1";
 const OTA_LAST_CHECK_AT_KEY = "apex_ota_last_check_at_v1";
@@ -192,10 +193,14 @@ export async function checkForAppUpdate({ silent = true } = {}) {
     try {
       const separator = manifestUrl.includes("?") ? "&" : "?";
       const fetchUrl = `${manifestUrl}${separator}t=${Date.now()}`;
-      const response = await fetch(fetchUrl, {
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      });
+      const response = await fetchWithTimeout(
+        fetchUrl,
+        {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        },
+        4000
+      );
 
       if (!response.ok) {
         return {
@@ -283,12 +288,15 @@ export async function checkForAppUpdate({ silent = true } = {}) {
         message: `Update v${remoteVersion} downloaded! It will apply automatically when you pause or restart the app.`,
       };
     } catch (err) {
+      const isTimeout = err?.name === "AbortError";
       if (!silent) {
         console.warn("[NativeUpdater] Update check error:", err);
       }
       return {
         status: "error",
-        message: err?.message || "Could not check for updates right now.",
+        message: isTimeout
+          ? "Update check timed out on slow connection. Try again later."
+          : err?.message || "Could not check for updates right now.",
       };
     } finally {
       _checkInFlight = null;
@@ -345,12 +353,12 @@ export function initNativeAutoUpdater() {
       .catch(() => {});
   } catch {}
 
-  // Kick off silent background check shortly after startup
+  // Kick off silent background check asynchronously (App.jsx already defers init by 1500ms)
   const startupCheckTimer = setTimeout(() => {
     if (typeof navigator !== "undefined" && navigator.onLine !== false) {
       checkForAppUpdate({ silent: true }).catch(() => {});
     }
-  }, 3500);
+  }, 0);
 
   return () => {
     clearTimeout(startupCheckTimer);

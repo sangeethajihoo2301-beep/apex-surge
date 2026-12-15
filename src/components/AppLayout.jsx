@@ -281,7 +281,17 @@ export function AppLayout() {
     try { sessionStorage.setItem("ssc_route", location.pathname); } catch {}
   }, [location.pathname]);
 
-  if (isLoadingAuth) {
+  const [authLoaderTimedOut, setAuthLoaderTimedOut] = useState(false);
+  useEffect(() => {
+    if (!isLoadingAuth) {
+      setAuthLoaderTimedOut(false);
+      return;
+    }
+    const fallbackTimer = setTimeout(() => setAuthLoaderTimedOut(true), 2000);
+    return () => clearTimeout(fallbackTimer);
+  }, [isLoadingAuth]);
+
+  if (isLoadingAuth && !authLoaderTimedOut) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />

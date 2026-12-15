@@ -7,7 +7,18 @@
     <meta name="description" content="Apex Surge - Comprehensive SSC Exam Preparation, Focus Timer, Mock Tests & PWA Offline Companion" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <script>
       // Suppress benign Vite HMR WebSocket errors in preview environment where HMR is disabled
       (function() {
@@ -150,22 +161,46 @@
     <meta property="og:image" content="/pwa-512x512.png" />
   </head>
   <body class="bg-background text-foreground antialiased">
-    <div id="root">
-      <div id="apex-initial-loader" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#ffffff;color:#0f172a;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center">
-        <style>
-          @keyframes apexBar { 0% { transform: translateX(-100%); } 50% { transform: translateX(30%); } 100% { transform: translateX(100%); } }
-          .apex-brand-logo { width: 52px; height: 52px; border-radius: 14px; background: #0f172a; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 24px; color: #ffffff; margin-bottom: 14px; }
-          .apex-loader-track { width: 140px; height: 3px; background: #e2e8f0; border-radius: 999px; overflow: hidden; position: relative; margin-top: 14px; }
-          .apex-loader-fill { width: 50%; height: 100%; background: #0f172a; border-radius: 999px; animation: apexBar 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
-        </style>
-        <div class="apex-brand-logo">A</div>
-        <div style="font-weight:700;font-size:18px;letter-spacing:-0.02em;color:#0f172a">Apex Surge</div>
-        <div style="font-size:12px;color:#64748b;margin-top:4px">SSC CGL Study Platform</div>
-        <div class="apex-loader-track">
-          <div class="apex-loader-fill"></div>
-        </div>
+    <div id="apex-initial-loader" style="position:fixed;inset:0;z-index:99999;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#ffffff;color:#0f172a;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;transition:opacity 140ms ease">
+      <style>
+        @keyframes apexBar { 0% { transform: translateX(-100%); } 50% { transform: translateX(30%); } 100% { transform: translateX(100%); } }
+        .apex-brand-logo { width: 52px; height: 52px; border-radius: 14px; background: #0f172a; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 24px; color: #ffffff; margin-bottom: 14px; }
+        .apex-loader-track { width: 140px; height: 3px; background: #e2e8f0; border-radius: 999px; overflow: hidden; position: relative; margin-top: 14px; }
+        .apex-loader-fill { width: 50%; height: 100%; background: #0f172a; border-radius: 999px; animation: apexBar 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+        html.dark #apex-initial-loader { background: #090d16; color: #f8fafc; }
+        html.dark .apex-brand-logo { background: #7c3aed; }
+        html.dark .apex-loader-track { background: #1e293b; }
+        html.dark .apex-loader-fill { background: #a78bfa; }
+      </style>
+      <div class="apex-brand-logo">A</div>
+      <div style="font-weight:700;font-size:18px;letter-spacing:-0.02em">Apex Surge</div>
+      <div style="font-size:12px;color:#64748b;margin-top:4px">SSC CGL Study Platform</div>
+      <div class="apex-loader-track">
+        <div class="apex-loader-fill"></div>
       </div>
     </div>
+    <script>
+      (function() {
+        var dismissed = false;
+        function hideInitialLoader() {
+          if (dismissed) return;
+          dismissed = true;
+          try {
+            var el = document.getElementById('apex-initial-loader');
+            if (!el) return;
+            el.style.pointerEvents = 'none';
+            el.style.opacity = '0';
+            setTimeout(function() {
+              try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) {}
+            }, 150);
+          } catch (e) {}
+        }
+        window.__APEX_HIDE_INITIAL_LOADER__ = hideInitialLoader;
+        // Strict 2-second safety fallback timer so the startup loader can never block the UI
+        setTimeout(hideInitialLoader, 2000);
+      })();
+    </script>
+    <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

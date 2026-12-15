@@ -44,6 +44,7 @@ import {
   scheduleAllNativeStudyAlarms,
   scheduleNativeSnoozeAlarm,
 } from "../lib/nativeAlarms.js";
+import { fetchWithTimeout } from "./fetchWithTimeout.js";
 
 const FIRED_REMINDERS_STORAGE_KEY = "apex_fired_reminders_log_v2";
 const SNOOZED_REMINDERS_STORAGE_KEY = "apex_snoozed_reminders_v1";
@@ -873,6 +874,7 @@ export function getTodayGoalTriggerSchedule() {
 
 async function preScheduleTimestampTriggers(reminders) {
   try {
+    if (isNativeAlarmPlatform()) return;
     if (
       typeof window === "undefined" ||
       typeof Notification === "undefined" ||
@@ -1126,7 +1128,7 @@ export function syncLocalNotificationsWithSW(options = {}) {
           scheduleAllNativeStudyAlarms({ force: Boolean(options.force) }).catch(() => {});
         }
 
-        if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        if (!isNativeAlarmPlatform() && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
           const now = Date.now();
           const { dateKeyIST: todayKey } = getISTDateTimeParts();
           const futureReminders = reminders
@@ -1205,6 +1207,7 @@ export function syncLocalNotificationsWithSW(options = {}) {
 
 async function syncRemindersToServer(reminders, hashSignature = "", forceRetry = false) {
   try {
+    if (isNativeAlarmPlatform()) return false;
     if (typeof window === "undefined" || (typeof navigator !== "undefined" && !navigator.onLine)) return false;
 
     let rawSub = localStorage.getItem("apex_web_push_subscription");
@@ -1235,23 +1238,27 @@ async function syncRemindersToServer(reminders, hashSignature = "", forceRetry =
     const tasks = reminders.filter((r) => r && r.type === "task");
 
     const postSync = async (subscriptionObj) => {
-      return fetch("/api/push/sync-schedule", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          deviceId,
-          uid,
-          subscription: subscriptionObj,
-          slots,
-          tasks,
-          reminders,
-          timezone: DEFAULT_IST_TZ,
-          timeZone: DEFAULT_IST_TZ,
-          timezoneOffset: -330,
-          lastSentKeys: collectLocalSentKeys(dateKeyIST),
-          updatedAt: Date.now(),
-        }),
-      });
+      return fetchWithTimeout(
+        "/api/push/sync-schedule",
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            deviceId,
+            uid,
+            subscription: subscriptionObj,
+            slots,
+            tasks,
+            reminders,
+            timezone: DEFAULT_IST_TZ,
+            timeZone: DEFAULT_IST_TZ,
+            timezoneOffset: -330,
+            lastSentKeys: collectLocalSentKeys(dateKeyIST),
+            updatedAt: Date.now(),
+          }),
+        },
+        4000
+      );
     };
 
     let res = await postSync(sub);
@@ -1641,7 +1648,7 @@ export function initLocalReminderEngine() {
     }
   };
 
-  if ("serviceWorker" in navigator) {
+  if (!isNativeAlarmPlatform() && "serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", handleSwMessage);
   }
 
@@ -1654,7 +1661,7 @@ export function initLocalReminderEngine() {
     window.removeEventListener("apex-auth-ready", handleAuthReady);
     window.removeEventListener("apex-sw-activated", handleSwActivated);
     window.removeEventListener("ssc-storage", handleStorageUpdate);
-    if ("serviceWorker" in navigator) {
+    if (!isNativeAlarmPlatform() && "serviceWorker" in navigator) {
       navigator.serviceWorker.removeEventListener("message", handleSwMessage);
     }
     stopLocalReminderEngine();

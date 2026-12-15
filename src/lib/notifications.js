@@ -1,7 +1,17 @@
+import { Capacitor } from "@capacitor/core";
 import { getUserName } from "./storage.js";
 import { to12h } from "./studyUtils.js";
 import { playReusableAlertChime } from "@/utils/audioSingleton";
 import { StorageManager } from "./StorageManager.js";
+import { fetchWithTimeout } from "@/utils/fetchWithTimeout";
+
+function isNativeCapacitor() {
+  try {
+    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
 
 const SW_IDB_NAME = "apex_surge_sw_db";
 const SW_IDB_VERSION = 3;
@@ -197,17 +207,19 @@ export async function claimNotificationTag(
     return false;
   }
 
-  // Check if OS tray already has a notification with this tag
-  try {
-    const reg = swRegistration || (typeof navigator !== "undefined" && "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration("/") : null);
-    if (reg && typeof reg.getNotifications === "function") {
-      const active = await reg.getNotifications({ tag });
-      if (Array.isArray(active) && active.length > 0) {
-        writeShownTagLocal(tag, dateKeyIST);
-        return false;
+  // Check if OS tray already has a notification with this tag (web SW only)
+  if (!isNativeCapacitor()) {
+    try {
+      const reg = swRegistration || (typeof navigator !== "undefined" && "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration("/") : null);
+      if (reg && typeof reg.getNotifications === "function") {
+        const active = await reg.getNotifications({ tag });
+        if (Array.isArray(active) && active.length > 0) {
+          writeShownTagLocal(tag, dateKeyIST);
+          return false;
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   const db = await openRemindersDB();
   if (!db) {
@@ -291,11 +303,12 @@ function ensureAlwaysOnNotificationsInitialized() {
     }
   } catch {}
 
-  if (_autoSubInitialized) return;
+  if (_autoSubInitialized || isNativeCapacitor()) return;
   _autoSubInitialized = true;
 
   const autoActivatePush = async () => {
     try {
+      if (isNativeCapacitor()) return;
       if (typeof Notification === "undefined") return;
       if (Notification.permission === "default") {
         await requestNotificationPermission();
@@ -308,7 +321,7 @@ function ensureAlwaysOnNotificationsInitialized() {
   };
 
   if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-    setTimeout(autoActivatePush, 600);
+    setTimeout(autoActivatePush, 1500);
     window.addEventListener(
       "apex-sw-activated",
       () => {
@@ -346,7 +359,7 @@ export function setAppNotificationsEnabled(enabled) {
   try {
     localStorage.setItem("app_notifications_enabled", JSON.stringify(boolVal));
     StorageManager.setItem("app_notifications_enabled", boolVal, { showToast: false });
-    if (!boolVal && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    if (!boolVal && !isNativeCapacitor() && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.controller?.postMessage({ type: "CANCEL_ALL_NOTIFICATIONS" });
     }
     window.dispatchEvent(
@@ -573,6 +586,9 @@ async function cleanupCompetingServiceWorkers() {
  * Register the SINGLE unified PWA Service Worker at scope `/` (/dev-sw.js?dev-sw in dev, /sw.js in prod)
  */
 export async function registerServiceWorker() {
+  if (isNativeCapacitor()) {
+    return null;
+  }
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
     return null;
   }
@@ -631,6 +647,7 @@ export async function requestNotificationPermission() {
 }
 
 export async function getReadyServiceWorker(timeoutMs = 4500) {
+  if (isNativeCapacitor()) return null;
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
   if (swRegistration && swRegistration.active) return swRegistration;
   try {
@@ -659,6 +676,7 @@ export async function getReadyServiceWorker(timeoutMs = 4500) {
  */
 export async function getFCMToken(user = null) {
   try {
+    if (isNativeCapacitor()) return null;
     if (typeof window === "undefined" || !("Notification" in window)) return null;
     if (typeof navigator !== "undefined" && !navigator.onLine) return null;
     if (Notification.permission !== "granted") return null;
@@ -766,6 +784,7 @@ export function isRunningInIframe() {
  */
 export async function subscribeToWebPushAndSyncWithServer() {
   try {
+    if (isNativeCapacitor()) return null;
     if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
       return null;
     }
@@ -780,7 +799,7 @@ export async function subscribeToWebPushAndSyncWithServer() {
     let subscription = await reg.pushManager.getSubscription();
     let activeVapidKey = null;
 
-    const keyRes = await fetch("/api/vapid-public-key", { cache: "no-store" }).catch(() => null);
+    const keyRes = await fetchWithTimeout("/api/vapid-public-key", { cache: "no-store" }, 4000).catch(() => null);
     if (keyRes && keyRes.ok) {
       const { publicKey } = await keyRes.json();
       if (publicKey) {
@@ -818,19 +837,23 @@ export async function subscribeToWebPushAndSyncWithServer() {
         headers.Authorization = `Bearer ${idToken}`;
       }
 
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          deviceId,
-          uid,
-          subscription: subJson,
-          timezone: DEFAULT_IST_TZ,
-          timeZone: DEFAULT_IST_TZ,
-          timezoneOffset: -330,
-          updatedAt: Date.now(),
-        }),
-      }).catch(() => null);
+      const res = await fetchWithTimeout(
+        "/api/push/subscribe",
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            deviceId,
+            uid,
+            subscription: subJson,
+            timezone: DEFAULT_IST_TZ,
+            timeZone: DEFAULT_IST_TZ,
+            timezoneOffset: -330,
+            updatedAt: Date.now(),
+          }),
+        },
+        4000
+      ).catch(() => null);
 
       if (res && res.ok) {
         const resData = await res.json().catch(() => null);
@@ -858,6 +881,7 @@ export async function subscribeToWebPushAndSyncWithServer() {
 let _lastPushHealthCheckAt = 0;
 export async function verifyAndHealWebPushSubscription({ force = false } = {}) {
   try {
+    if (isNativeCapacitor()) return { checked: false, healed: false };
     if (typeof window === "undefined" || (typeof navigator !== "undefined" && !navigator.onLine)) {
       return { checked: false, healed: false };
     }
@@ -874,9 +898,11 @@ export async function verifyAndHealWebPushSubscription({ force = false } = {}) {
     _lastPushHealthCheckAt = now;
 
     const deviceId = getOrCreateDeviceId();
-    const res = await fetch(`/api/push-status?deviceId=${encodeURIComponent(deviceId)}`, {
-      cache: "no-store",
-    }).catch(() => null);
+    const res = await fetchWithTimeout(
+      `/api/push-status?deviceId=${encodeURIComponent(deviceId)}`,
+      { cache: "no-store" },
+      4000
+    ).catch(() => null);
     if (!res || !res.ok) return { checked: false, healed: false };
 
     const status = await res.json().catch(() => null);
@@ -913,7 +939,7 @@ export async function getNotificationDiagnostics() {
   let swActive = false;
   let pushSubscribed = false;
 
-  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  if (!isNativeCapacitor() && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
     try {
       const reg = (await navigator.serviceWorker.getRegistration("/")) || swRegistration;
       swActive = Boolean(reg && (reg.active || navigator.serviceWorker.controller));
@@ -969,17 +995,21 @@ export async function sendTestWebPushNotification(delaySeconds = 10) {
   try {
     const subJson = typeof sub.toJSON === "function" ? sub.toJSON() : sub;
     const deviceId = getOrCreateDeviceId();
-    const res = await fetch("/api/push/test-delayed", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        deviceId,
-        subscription: subJson,
-        delaySeconds,
-        title,
-        body,
-      }),
-    });
+    const res = await fetchWithTimeout(
+      "/api/push/test-delayed",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deviceId,
+          subscription: subJson,
+          delaySeconds,
+          title,
+          body,
+        }),
+      },
+      4000
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok || (!data?.ok && !data?.success)) {
       return { success: false, error: data?.error || `Server returned ${res.status}` };
@@ -1148,6 +1178,7 @@ export async function triggerTestNotification() {
 
 export async function setupFCMForegroundListener(onNotification) {
   try {
+    if (isNativeCapacitor()) return;
     const [{ initMessaging }, { onMessage }] = await Promise.all([
       import("./firebase.js"),
       import("firebase/messaging"),
@@ -1294,7 +1325,7 @@ async function sendSWNotificationSchedule(id, title, body, delayMs, targetTime) 
     targetTime,
   };
 
-  if ("serviceWorker" in navigator) {
+  if (!isNativeCapacitor() && "serviceWorker" in navigator) {
     const targetWorker = navigator.serviceWorker.controller || (swRegistration && swRegistration.active);
     if (targetWorker) {
       targetWorker.postMessage(messagePayload);

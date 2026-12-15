@@ -74,18 +74,29 @@ export function ReminderService() {
   }, []);
 
   useEffect(() => {
-    async function initPushAndReminders() {
+    // Native Android uses 100% offline @capacitor/local-notifications — never register a SW or web push
+    if (isNativeAlarmPlatform()) {
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
       await registerServiceWorker();
+      if (cancelled) return;
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         await subscribeToWebPushAndSyncWithServer();
         await getFCMToken();
         syncLocalNotificationsWithSW({ force: true });
       }
+      if (cancelled) return;
       await setupFCMForegroundListener(({ title, body }) => {
         toast({ title, description: body });
       });
-    }
-    initPushAndReminders();
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [toast]);
 
   const handleGrantPermission = async () => {

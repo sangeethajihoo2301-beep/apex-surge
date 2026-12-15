@@ -1,5 +1,15 @@
 import { doc, getDoc, getDocs, setDoc, collection, query, where, orderBy, limit, serverTimestamp } from "firebase/firestore";
+import { Capacitor } from "@capacitor/core";
 import { db, auth } from "./firebase.js";
+import { fetchWithTimeout } from "../utils/fetchWithTimeout.js";
+
+const IS_NATIVE_CAPACITOR = (() => {
+  try {
+    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+})();
 import { batchWriteData, idbStore, notifyStorageChange, flushPendingLocalStorageMirrors, setBatchImmediate, flushAllSync } from "./StorageManager.js";
 import { createLocalSnapshot } from "./LocalStorageVault.js";
 import { filterProgressOnly, computeStudyDataRichnessScore } from "./progressFilter.js";
@@ -270,23 +280,26 @@ async function _executeForcePullCloudData(user) {
     }
   };
 
-  // 1b. Fast (<20ms) local server backup pull (/api/user-backup)
-  try {
-    const queryParams = new URLSearchParams();
-    if (userEmail) queryParams.set("email", userEmail);
-    if (userId) queryParams.set("uid", userId);
-    const localBackupRes = await Promise.race([
-      fetch(`/api/user-backup?${queryParams.toString()}`),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("LOCAL_SERVER_TIMEOUT")), 2500)),
-    ]).catch(() => null);
-    if (localBackupRes && localBackupRes.ok) {
-      const json = await localBackupRes.json().catch(() => null);
-      if (json && json.found && json.backup) {
-        const bState = json.backup.state || json.backup;
-        addCandidateSnapshot("Server Vault Backup", bState, json.backup.updatedAt || Date.now());
+  // 1b. Fast (<20ms) local server backup pull (/api/user-backup) — web only
+  if (!IS_NATIVE_CAPACITOR) {
+    try {
+      const queryParams = new URLSearchParams();
+      if (userEmail) queryParams.set("email", userEmail);
+      if (userId) queryParams.set("uid", userId);
+      const localBackupRes = await fetchWithTimeout(
+        `/api/user-backup?${queryParams.toString()}`,
+        { cache: "no-store" },
+        4000
+      ).catch(() => null);
+      if (localBackupRes && localBackupRes.ok) {
+        const json = await localBackupRes.json().catch(() => null);
+        if (json && json.found && json.backup) {
+          const bState = json.backup.state || json.backup;
+          addCandidateSnapshot("Server Vault Backup", bState, json.backup.updatedAt || Date.now());
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   // 2. Inspect all structured documents, studyData docs, per-key data docs, and user backup subcollections across all candidate UIDs in parallel (8000ms mobile-resilient timeout)
   await Promise.all(
@@ -1210,20 +1223,24 @@ export function scheduleCloudSync() {
           localStorage.removeItem("apex_surge_reset_flag");
         }
 
-        // Always save fast local server backup (<20ms) with richnessScore so progress stays safe even if Firestore quota is reached
-        if (typeof window !== "undefined") {
+        // Always save fast local server backup (<20ms) with richnessScore so progress stays safe even if Firestore quota is reached (web only)
+        if (typeof window !== "undefined" && !IS_NATIVE_CAPACITOR) {
           const backupRichness = Number(computeStudyDataRichnessScore(safeState)?.score || 0);
-          fetch("/api/user-backup", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: currentUser.email || "",
-              uid: currentUser.uid || "",
-              state: payload.state,
-              richnessScore: backupRichness,
-              updatedAt: authTs,
-            }),
-          }).catch(() => {});
+          fetchWithTimeout(
+            "/api/user-backup",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email: currentUser.email || "",
+                uid: currentUser.uid || "",
+                state: payload.state,
+                richnessScore: backupRichness,
+                updatedAt: authTs,
+              }),
+            },
+            4000
+          ).catch(() => {});
         }
       }
     } catch (err) {
