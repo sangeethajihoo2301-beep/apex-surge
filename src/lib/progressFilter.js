@@ -1,5 +1,30 @@
 import localforage from "localforage";
-import { idbStore, memoryCache, cancelAllPendingStorageWrites } from "./StorageManager.js";
+
+const _storageRefs = {
+  idbStore: null,
+  memoryCache: null,
+  cancelAllPendingStorageWrites: null,
+};
+
+export function registerProgressFilterStorageRefs(refs = {}) {
+  if (!refs || typeof refs !== "object") return;
+  if (refs.idbStore) _storageRefs.idbStore = refs.idbStore;
+  if (refs.memoryCache) _storageRefs.memoryCache = refs.memoryCache;
+  if (typeof refs.cancelAllPendingStorageWrites === "function") {
+    _storageRefs.cancelAllPendingStorageWrites = refs.cancelAllPendingStorageWrites;
+  }
+}
+
+async function resolveStorageRefsAsync() {
+  if (_storageRefs.idbStore && _storageRefs.memoryCache && _storageRefs.cancelAllPendingStorageWrites) {
+    return _storageRefs;
+  }
+  try {
+    const mod = await import("./StorageManager.js");
+    registerProgressFilterStorageRefs(mod);
+  } catch {}
+  return _storageRefs;
+}
 
 /**
  * Forbidden keys that mutate the core app syllabus structure or inject unwanted profiles.
@@ -68,9 +93,10 @@ export function getDiscardedQuizTombstones(rawData = null) {
       }
     } catch {}
   }
-  if (memoryCache && memoryCache.get) {
-    const memDiscarded = memoryCache.get("ssc_discarded_quizzes");
-    const memDeleted = memoryCache.get("ssc_deleted_ids");
+  const memCache = _storageRefs.memoryCache;
+  if (memCache && memCache.get) {
+    const memDiscarded = memCache.get("ssc_discarded_quizzes");
+    const memDeleted = memCache.get("ssc_deleted_ids");
     if (memDiscarded && typeof memDiscarded === "object") Object.assign(map, memDiscarded);
     if (memDeleted && typeof memDeleted === "object") Object.assign(map, memDeleted);
   }
@@ -864,8 +890,11 @@ export async function clearAllAppLocalData(options = {}) {
     if (typeof window !== "undefined") {
       window.__APEX_IS_RESTORING__ = true;
     }
+    const { idbStore, memoryCache, cancelAllPendingStorageWrites } = await resolveStorageRefsAsync();
     try {
-      cancelAllPendingStorageWrites();
+      if (typeof cancelAllPendingStorageWrites === "function") {
+        cancelAllPendingStorageWrites();
+      }
     } catch {}
 
     // 1. Preserve auth/profile keys if requested so the user stays signed into a fresh app
@@ -1027,8 +1056,11 @@ export async function executeCompleteAppReset() {
       window.__APEX_IS_RESETTING__ = true;
     }
 
+    const { memoryCache, cancelAllPendingStorageWrites } = await resolveStorageRefsAsync();
     try {
-      cancelAllPendingStorageWrites();
+      if (typeof cancelAllPendingStorageWrites === "function") {
+        cancelAllPendingStorageWrites();
+      }
     } catch {}
 
     // 1. Cancel pending cloud sync

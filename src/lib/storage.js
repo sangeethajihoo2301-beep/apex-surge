@@ -1,4 +1,4 @@
-import { getLocalDateKey, getTodayKey, previousDayKey, SSC_SUBJECTS, getSyllabus, setCustomSyllabus, syllabusTopicId, getSubjectById, buildTopicId, getHeadingShortCode, getSubjects as getSubjectsFromUtils } from "./studyUtils.js";
+import { getLocalDateKey, getTodayKey, previousDayKey, SSC_SUBJECTS, getSyllabus, setCustomSyllabus, syllabusTopicId, getSubjectById, buildTopicId, getHeadingShortCode, getSubjects as getSubjectsFromUtils, registerStudySessionsProvider } from "./studyUtils.js";
 import { setStorageItem, removeStorageItem } from "./offlineStorage.js";
 const saveUserProgressToFirestore = () => {};
 import { StorageManager, STORAGE_KEYS as SM_KEYS, notifyStorageChange, flushPendingLocalStorageMirrors } from "./StorageManager.js";
@@ -1936,6 +1936,7 @@ export function getSessions(options = {}) {
     return [];
   }
 }
+registerStudySessionsProvider(getSessions);
 export function getTodaySessions() {
   try {
     const today = getTodayKey();

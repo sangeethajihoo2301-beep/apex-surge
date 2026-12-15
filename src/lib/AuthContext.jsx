@@ -1,16 +1,8 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { Capacitor } from '@capacitor/core';
 import { toast } from '@/components/ui/use-toast';
 import { flushAllSync } from './StorageManager';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout.js';
-
-const IS_NATIVE_CAPACITOR = (() => {
-  try {
-    return typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
-})();
+import { isNativeCapacitorRuntime } from './nativePlatform';
 import {
   getStoredCachedSession,
   saveCachedSession,
@@ -275,7 +267,7 @@ export const AuthProvider = ({ children }) => {
           deviceTimestamp: authTs,
         };
 
-        if (typeof window !== "undefined" && !IS_NATIVE_CAPACITOR) {
+        if (typeof window !== "undefined" && !isNativeCapacitorRuntime()) {
           fetchWithTimeout(
             "/api/user-backup",
             {

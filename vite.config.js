@@ -323,50 +323,8 @@ export default defineConfig({
     cssCodeSplit: true,
     sourcemap: false,
     reportCompressedSize: false,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes("node_modules")) {
-            if (id.includes("react-dom") || /node_modules[\\/]react[\\/]/.test(id) || id.includes("scheduler")) {
-              return "vendor-core";
-            }
-            if (id.includes("react-router") || id.includes("@remix-run") || id.includes("@tanstack")) {
-              return "vendor-routing-query";
-            }
-            if (id.includes("firebase") || id.includes("@firebase")) {
-              return "vendor-firebase";
-            }
-            if (id.includes("recharts") || id.includes("d3-")) {
-              return "vendor-recharts";
-            }
-            if (id.includes("lucide-react")) {
-              return "vendor-icons";
-            }
-            if (id.includes("framer-motion")) {
-              return "vendor-motion";
-            }
-            if (id.includes("katex")) {
-              return "vendor-katex";
-            }
-            if (id.includes("jspdf") || id.includes("html2canvas")) {
-              return "vendor-pdf";
-            }
-            return "vendor-misc";
-          }
-          if (id.includes("/src/data/mathsTopicQuizzes") || id.includes("/src/data/maths2026/")) return "cgl-maths";
-          if (id.includes("/src/data/reasoningTopicQuizzes")) return "cgl-reasoning";
-          if (id.includes("/src/data/englishTopicQuizzes")) return "cgl-english";
-          if (id.includes("/src/data/gaTopicQuizzes") || id.includes("/src/data/gk2026/")) return "cgl-ga";
-          if (id.includes("/src/data/defaultTopicQuizzes")) return "data-defaultTopicQuizzes";
-          if (
-            id.includes("/src/lib/storage") ||
-            id.includes("/src/lib/StorageManager") ||
-            id.includes("/src/lib/studyUtils")
-          ) {
-            return "app-core";
-          }
-        },
-      },
+    commonjsOptions: {
+      transformMixedEsModules: true,
     },
   },
 });

@@ -1,15 +1,7 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Capacitor } from "@capacitor/core";
 import { getTodayKey, getSubjectById } from "./studyUtils";
 import { addSession, updateTaskTime, logDistraction } from "./storage";
-
-const IS_NATIVE_CAPACITOR = (() => {
-  try {
-    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
-})();
+import { isNativeCapacitorRuntime } from "./nativePlatform";
 import {
   playSingletonSilentAudio as playSilentAudio,
   pauseSingletonSilentAudio as pauseSilentAudio,
@@ -93,7 +85,7 @@ export async function requestTimerNotificationPermission() {
 }
 
 export function updateSWTimerNotification(task, elapsedSeconds, isPaused, isActive = true, pauseReason = "", targetSeconds = 0) {
-  if (IS_NATIVE_CAPACITOR || typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+  if (isNativeCapacitorRuntime() || typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
   const targetStr = targetSeconds > 0 ? formatDurationStr(targetSeconds) : "";
   const remainingSeconds = targetSeconds > 0 ? Math.max(0, targetSeconds - elapsedSeconds) : 0;

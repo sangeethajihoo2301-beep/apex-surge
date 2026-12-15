@@ -1,13 +1,9 @@
 import { Component } from "react";
-import { Capacitor } from "@capacitor/core";
 import { AlertTriangle, RefreshCw, Home, WifiOff, Trash2 } from "lucide-react";
+import { isNativeCapacitorRuntime } from "@/lib/nativePlatform";
 
 function isNativePlatformSafe() {
-  try {
-    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
+  return isNativeCapacitorRuntime();
 }
 
 export async function clearAppCacheAndReload() {

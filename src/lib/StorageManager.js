@@ -1,18 +1,15 @@
 import localforage from "localforage";
-import { Capacitor } from "@capacitor/core";
 import { toast } from "../components/ui/use-toast.js";
 import { getStorageItem } from "./offlineStorage.js";
-import { filterProgressOnly, FORBIDDEN_STRUCTURAL_KEYS, EPHEMERAL_RUNTIME_KEYS } from "./progressFilter.js";
+import {
+  filterProgressOnly,
+  FORBIDDEN_STRUCTURAL_KEYS,
+  EPHEMERAL_RUNTIME_KEYS,
+  registerProgressFilterStorageRefs,
+} from "./progressFilter.js";
 import { isProtectedProfileKey } from "../utils/profileStorage.js";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout.js";
-
-const IS_NATIVE_CAPACITOR = (() => {
-  try {
-    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
-})();
+import { isNativeCapacitorRuntime } from "./nativePlatform.js";
 
 const NON_SYNCED_LOCAL_KEYS = new Set([
   "lastUpdatedAt",
@@ -234,6 +231,12 @@ export function cancelAllPendingStorageWrites() {
   }
   _pendingStorageKeys.clear();
 }
+
+registerProgressFilterStorageRefs({
+  idbStore,
+  memoryCache,
+  cancelAllPendingStorageWrites,
+});
 
 /**
  * Flush all pending deferred localStorage mirror writes immediately (used on tab close / visibilitychange)
@@ -2082,7 +2085,7 @@ export async function batchWriteData(rawData) {
         window.__HYDRATE_ALL_APP_STATE__(filtered);
       }
       // Also mirror to fast local server backup in background without blocking (web only)
-      if (!IS_NATIVE_CAPACITOR) {
+      if (!isNativeCapacitorRuntime()) {
         fetchWithTimeout(
           "/api/user-backup",
           {

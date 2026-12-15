@@ -1,16 +1,12 @@
-import { Capacitor } from "@capacitor/core";
 import { getUserName } from "./storage.js";
 import { to12h } from "./studyUtils.js";
 import { playReusableAlertChime } from "@/utils/audioSingleton";
 import { StorageManager } from "./StorageManager.js";
 import { fetchWithTimeout } from "@/utils/fetchWithTimeout";
+import { isNativeCapacitorRuntime } from "./nativePlatform.js";
 
 function isNativeCapacitor() {
-  try {
-    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
+  return isNativeCapacitorRuntime();
 }
 
 const SW_IDB_NAME = "apex_surge_sw_db";
@@ -342,7 +338,11 @@ function ensureAlwaysOnNotificationsInitialized() {
 }
 
 if (typeof window !== "undefined") {
-  ensureAlwaysOnNotificationsInitialized();
+  setTimeout(() => {
+    try {
+      ensureAlwaysOnNotificationsInitialized();
+    } catch {}
+  }, 0);
 }
 
 export function isAppNotificationsEnabled() {

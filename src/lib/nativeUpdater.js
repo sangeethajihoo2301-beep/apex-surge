@@ -1,6 +1,4 @@
-import { Capacitor } from "@capacitor/core";
-import { App as CapacitorApp } from "@capacitor/app";
-import { CapacitorUpdater } from "@capgo/capacitor-updater";
+import { isNativeCapacitorRuntime } from "./nativePlatform.js";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout.js";
 
 const OTA_INSTALLED_VERSION_KEY = "apex_ota_installed_version_v1";
@@ -13,26 +11,25 @@ let _appStateListenerHandle = null;
 let _pendingBundle = null;
 let _checkInFlight = null;
 let _isAppActive = true;
+let _updaterModPromise = null;
+let _capAppModPromise = null;
 
-/**
- * Safely confirm app readiness with @capgo/capacitor-updater immediately on native startup.
- * Idempotent and wrapped in try/catch so it can never throw or block rendering.
- */
-export function notifyNativeAppReady() {
-  if (!isNativeRuntime() || _appReadyNotified) {
-    return;
+async function getCapacitorUpdaterPlugin() {
+  if (!_updaterModPromise) {
+    _updaterModPromise = import("@capgo/capacitor-updater")
+      .then((mod) => mod?.CapacitorUpdater || null)
+      .catch(() => null);
   }
-  _appReadyNotified = true;
-  try {
-    const res = CapacitorUpdater.notifyAppReady();
-    if (res && typeof res.catch === "function") {
-      res.catch((err) => {
-        console.warn("[NativeUpdater] notifyAppReady notice:", err);
-      });
-    }
-  } catch (err) {
-    console.warn("[NativeUpdater] notifyAppReady sync notice:", err);
+  return _updaterModPromise;
+}
+
+async function getCapacitorAppPlugin() {
+  if (!_capAppModPromise) {
+    _capAppModPromise = import("@capacitor/app")
+      .then((mod) => mod?.App || null)
+      .catch(() => null);
   }
+  return _capAppModPromise;
 }
 
 /**
@@ -40,16 +37,36 @@ export function notifyNativeAppReady() {
  * Guarantees web browsers & AI Studio preview never invoke native plugins.
  */
 export function isNativeRuntime() {
+  return isNativeCapacitorRuntime();
+}
+
+/**
+ * Safely confirm app readiness with @capgo/capacitor-updater on native startup.
+ * Loads the plugin lazily via dynamic import and wraps in try/catch so it can never throw or block rendering.
+ */
+export async function notifyNativeAppReady() {
+  if (!isNativeRuntime() || _appReadyNotified) {
+    return;
+  }
+  _appReadyNotified = true;
   try {
-    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
-  } catch {
-    return false;
+    const CapacitorUpdater = await getCapacitorUpdaterPlugin();
+    if (!CapacitorUpdater || typeof CapacitorUpdater.notifyAppReady !== "function") {
+      return;
+    }
+    await CapacitorUpdater.notifyAppReady();
+  } catch (err) {
+    console.warn("[NativeUpdater] notifyAppReady notice:", err);
   }
 }
 
 export function getUpdateManifestUrl() {
-  const url = (import.meta.env?.VITE_UPDATE_MANIFEST_URL || "").trim();
-  return url;
+  try {
+    const url = (import.meta.env?.VITE_UPDATE_MANIFEST_URL || "").trim();
+    return url;
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -128,6 +145,10 @@ export async function getInstalledAppVersion() {
   }
 
   try {
+    const CapacitorUpdater = await getCapacitorUpdaterPlugin();
+    if (!CapacitorUpdater || typeof CapacitorUpdater.current !== "function") {
+      throw new Error("CapacitorUpdater unavailable");
+    }
     const current = await CapacitorUpdater.current();
     const bundleVersion = current?.bundle?.version;
     const nativeVersion = current?.native;
@@ -172,6 +193,10 @@ export async function applyPendingAppUpdate(bundleOverride = null, { allowForegr
   }
 
   try {
+    const CapacitorUpdater = await getCapacitorUpdaterPlugin();
+    if (!CapacitorUpdater || typeof CapacitorUpdater.set !== "function") {
+      return { applied: false, reason: "plugin_unavailable" };
+    }
     await CapacitorUpdater.set({ id: target.id });
     try {
       if (typeof localStorage !== "undefined" && target.version) {
@@ -276,6 +301,14 @@ export async function checkForAppUpdate({ silent = true } = {}) {
         };
       }
 
+      const CapacitorUpdater = await getCapacitorUpdaterPlugin();
+      if (!CapacitorUpdater || typeof CapacitorUpdater.download !== "function") {
+        return {
+          status: "error",
+          message: "Native updater plugin is unavailable.",
+        };
+      }
+
       const bundle = await CapacitorUpdater.download({
         version: remoteVersion,
         url: downloadUrl,
@@ -336,8 +369,8 @@ export async function checkForAppUpdate({ silent = true } = {}) {
 
 /**
  * Initialize self-hosted OTA auto-updater on native startup.
- * 1. ALWAYS calls CapacitorUpdater.notifyAppReady() immediately so working builds never roll back.
- * 2. Registers an appStateChange listener to apply downloaded bundles via CapacitorUpdater.set({ id }) on pause.
+ * 1. ALWAYS calls CapacitorUpdater.notifyAppReady() inside try/catch so working builds never roll back.
+ * 2. Registers an appStateChange listener lazily to apply downloaded bundles via CapacitorUpdater.set({ id }) on pause.
  * 3. Runs a non-blocking silent update check when online.
  */
 export function initNativeAutoUpdater() {
@@ -346,44 +379,54 @@ export function initNativeAutoUpdater() {
   }
 
   // CRITICAL: Always confirm app boot inside try/catch so CapacitorUpdater never triggers rollback
-  notifyNativeAppReady();
+  notifyNativeAppReady().catch(() => {});
 
   if (_initialized) {
     return () => {};
   }
   _initialized = true;
+  let disposed = false;
 
   // Hydrate any pending bundle saved before reload
   _pendingBundle = readStoredPendingBundle();
 
   // Apply downloaded bundle strictly when the app goes to background (isActive: false) — never mid-render
-  try {
-    CapacitorApp.addListener("appStateChange", async ({ isActive }) => {
-      _isAppActive = Boolean(isActive);
-      if (!isActive) {
-        const pending = getPendingUpdateInfo();
-        if (pending && pending.id) {
-          await applyPendingAppUpdate(pending, { allowForeground: false });
+  getCapacitorAppPlugin()
+    .then((CapacitorApp) => {
+      if (disposed || !CapacitorApp || typeof CapacitorApp.addListener !== "function") return;
+      return CapacitorApp.addListener("appStateChange", async ({ isActive }) => {
+        _isAppActive = Boolean(isActive);
+        if (!isActive) {
+          const pending = getPendingUpdateInfo();
+          if (pending && pending.id) {
+            await applyPendingAppUpdate(pending, { allowForeground: false });
+          }
+        } else if (typeof navigator !== "undefined" && navigator.onLine !== false) {
+          // Silently check when returning to foreground
+          checkForAppUpdate({ silent: true }).catch(() => {});
         }
-      } else if (typeof navigator !== "undefined" && navigator.onLine !== false) {
-        // Silently check when returning to foreground
-        checkForAppUpdate({ silent: true }).catch(() => {});
+      });
+    })
+    .then((handle) => {
+      if (disposed && handle && typeof handle.remove === "function") {
+        handle.remove().catch(() => {});
+        return;
+      }
+      if (handle) {
+        _appStateListenerHandle = handle;
       }
     })
-      .then((handle) => {
-        _appStateListenerHandle = handle;
-      })
-      .catch(() => {});
-  } catch {}
+    .catch(() => {});
 
   // Kick off silent background check asynchronously (App.jsx already defers init by 1500ms)
   const startupCheckTimer = setTimeout(() => {
-    if (typeof navigator !== "undefined" && navigator.onLine !== false) {
+    if (!disposed && typeof navigator !== "undefined" && navigator.onLine !== false) {
       checkForAppUpdate({ silent: true }).catch(() => {});
     }
   }, 0);
 
   return () => {
+    disposed = true;
     clearTimeout(startupCheckTimer);
     if (_appStateListenerHandle && typeof _appStateListenerHandle.remove === "function") {
       _appStateListenerHandle.remove().catch(() => {});

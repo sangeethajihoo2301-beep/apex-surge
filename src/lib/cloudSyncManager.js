@@ -1,15 +1,7 @@
 import { doc, getDoc, getDocs, setDoc, collection, query, where, orderBy, limit, serverTimestamp } from "firebase/firestore";
-import { Capacitor } from "@capacitor/core";
 import { db, auth } from "./firebase.js";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout.js";
-
-const IS_NATIVE_CAPACITOR = (() => {
-  try {
-    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
-})();
+import { isNativeCapacitorRuntime } from "./nativePlatform.js";
 import { batchWriteData, idbStore, notifyStorageChange, flushPendingLocalStorageMirrors, setBatchImmediate, flushAllSync } from "./StorageManager.js";
 import { createLocalSnapshot } from "./LocalStorageVault.js";
 import { filterProgressOnly, computeStudyDataRichnessScore } from "./progressFilter.js";
@@ -281,7 +273,7 @@ async function _executeForcePullCloudData(user) {
   };
 
   // 1b. Fast (<20ms) local server backup pull (/api/user-backup) — web only
-  if (!IS_NATIVE_CAPACITOR) {
+  if (!isNativeCapacitorRuntime()) {
     try {
       const queryParams = new URLSearchParams();
       if (userEmail) queryParams.set("email", userEmail);
@@ -1224,7 +1216,7 @@ export function scheduleCloudSync() {
         }
 
         // Always save fast local server backup (<20ms) with richnessScore so progress stays safe even if Firestore quota is reached (web only)
-        if (typeof window !== "undefined" && !IS_NATIVE_CAPACITOR) {
+        if (typeof window !== "undefined" && !isNativeCapacitorRuntime()) {
           const backupRichness = Number(computeStudyDataRichnessScore(safeState)?.score || 0);
           fetchWithTimeout(
             "/api/user-backup",

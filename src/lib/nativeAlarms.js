@@ -1,22 +1,4 @@
-import { Capacitor } from "@capacitor/core";
-import { LocalNotifications } from "@capacitor/local-notifications";
-import {
-  DEFAULT_GOAL_SLOTS,
-  getGoalTemplateFor,
-  getDayCustomGoals,
-  getDayGoalNotes,
-  getTodayTasks,
-  isGoalBreakRow,
-  getUserName,
-} from "./storage.js";
-import {
-  getISTDateTimeParts,
-  isAppNotificationsEnabled,
-  isGoalRemindersEnabled,
-  isSubSlotRemindersEnabled,
-  parseGoalStartTime24h,
-} from "./notifications.js";
-import { to12h } from "./studyUtils.js";
+import { isNativeCapacitorRuntime } from "./nativePlatform.js";
 
 const NATIVE_CHANNEL_ID = "apex-study-alarms";
 const NATIVE_ACTION_TYPE_ID = "APEX_STUDY_ALARM";
@@ -29,13 +11,35 @@ const LAST_ALARM_SIG_STORAGE_KEY = "apex_native_alarm_sig_v1";
 let _nativeAlarmsInitialized = false;
 let _actionListenerHandle = null;
 let _syncInFlight = null;
+let _localNotifPromise = null;
+let _dataDepsPromise = null;
+
+async function getLocalNotificationsPlugin() {
+  if (!_localNotifPromise) {
+    _localNotifPromise = import("@capacitor/local-notifications")
+      .then((mod) => mod?.LocalNotifications || null)
+      .catch(() => null);
+  }
+  return _localNotifPromise;
+}
+
+async function getAlarmDataDependencies() {
+  if (!_dataDepsPromise) {
+    _dataDepsPromise = Promise.all([
+      import("./storage.js"),
+      import("./notifications.js"),
+      import("./studyUtils.js"),
+    ]).then(([storageMod, notifMod, utilsMod]) => ({
+      storageMod,
+      notifMod,
+      utilsMod,
+    }));
+  }
+  return _dataDepsPromise;
+}
 
 export function isNativeAlarmPlatform() {
-  try {
-    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
+  return isNativeCapacitorRuntime();
 }
 
 function parseTime24(hhmm) {
@@ -90,7 +94,26 @@ function saveScheduledIds(ids) {
  * Collect all 22 daily study slots & sub-slots (6 main blocks + 14 sub-slots + 8:00 AM kickoff + 9:30 PM streak check)
  * plus any user-added custom goals and tasks with reminder times.
  */
-export function buildNativeAlarmPlan() {
+export async function buildNativeAlarmPlan() {
+  const { storageMod, notifMod, utilsMod } = await getAlarmDataDependencies();
+  const {
+    DEFAULT_GOAL_SLOTS,
+    getGoalTemplateFor,
+    getDayCustomGoals,
+    getDayGoalNotes,
+    getTodayTasks,
+    isGoalBreakRow,
+    getUserName,
+  } = storageMod;
+  const {
+    getISTDateTimeParts,
+    isAppNotificationsEnabled,
+    isGoalRemindersEnabled,
+    isSubSlotRemindersEnabled,
+    parseGoalStartTime24h,
+  } = notifMod;
+  const { to12h } = utilsMod;
+
   const { dateKeyIST: todayKey } = getISTDateTimeParts();
   const myName = getUserName();
   const notifications = [];
@@ -337,7 +360,8 @@ export function buildNativeAlarmPlan() {
   return notifications;
 }
 
-async function ensureChannelAndActions() {
+async function ensureChannelAndActions(LocalNotifications) {
+  if (!LocalNotifications) return;
   try {
     await LocalNotifications.createChannel({
       id: NATIVE_CHANNEL_ID,
@@ -371,6 +395,11 @@ export async function requestNativeAlarmPermissions() {
     return { display: "web", exactAlarm: "web" };
   }
 
+  const LocalNotifications = await getLocalNotificationsPlugin();
+  if (!LocalNotifications) {
+    return { display: "denied", exactAlarm: "unknown" };
+  }
+
   let display = "prompt";
   let exactAlarm = "granted";
 
@@ -398,7 +427,8 @@ export async function openNativeExactAlarmSettings() {
     return { exact_alarm: "web" };
   }
   try {
-    if (typeof LocalNotifications.changeExactNotificationSetting === "function") {
+    const LocalNotifications = await getLocalNotificationsPlugin();
+    if (LocalNotifications && typeof LocalNotifications.changeExactNotificationSetting === "function") {
       return await LocalNotifications.changeExactNotificationSetting();
     }
   } catch {}
@@ -408,6 +438,9 @@ export async function openNativeExactAlarmSettings() {
 export async function cancelAllNativeStudyAlarms() {
   if (!isNativeAlarmPlatform()) return { cancelled: 0 };
   try {
+    const LocalNotifications = await getLocalNotificationsPlugin();
+    if (!LocalNotifications) return { cancelled: 0 };
+
     const pending = await LocalNotifications.getPending();
     const pendingIds = Array.isArray(pending?.notifications)
       ? pending.notifications.map((n) => n.id)
@@ -445,9 +478,15 @@ export async function scheduleAllNativeStudyAlarms({ force = false, requestPermi
 
   _syncInFlight = (async () => {
     try {
-      await ensureChannelAndActions();
+      const LocalNotifications = await getLocalNotificationsPlugin();
+      if (!LocalNotifications) {
+        return { scheduled: 0, isNative: true, error: "plugin_unavailable" };
+      }
 
-      if (!isAppNotificationsEnabled()) {
+      await ensureChannelAndActions(LocalNotifications);
+
+      const { notifMod } = await getAlarmDataDependencies();
+      if (!notifMod.isAppNotificationsEnabled()) {
         await cancelAllNativeStudyAlarms();
         return { scheduled: 0, isNative: true, disabled: true };
       }
@@ -470,7 +509,7 @@ export async function scheduleAllNativeStudyAlarms({ force = false, requestPermi
         }
       } catch {}
 
-      const plan = buildNativeAlarmPlan();
+      const plan = await buildNativeAlarmPlan();
       const signature = JSON.stringify(
         plan.map((n) => ({
           id: n.id,
@@ -532,7 +571,10 @@ export async function scheduleAllNativeStudyAlarms({ force = false, requestPermi
 export async function scheduleNativeSnoozeAlarm({ title, body, delayMinutes = 10 }) {
   if (!isNativeAlarmPlatform()) return false;
   try {
-    await ensureChannelAndActions();
+    const LocalNotifications = await getLocalNotificationsPlugin();
+    if (!LocalNotifications) return false;
+
+    await ensureChannelAndActions(LocalNotifications);
     const fireAt = new Date(Date.now() + Math.max(1, delayMinutes) * 60 * 1000);
     const id = hashToPositiveInt(`snooze_${Date.now()}`, SNOOZE_ALARM_ID_BASE);
     await LocalNotifications.schedule({
@@ -562,12 +604,18 @@ export async function scheduleNativeTestAlarm(delaySeconds = 10) {
     return { success: false, isNative: false };
   }
   try {
-    await ensureChannelAndActions();
+    const LocalNotifications = await getLocalNotificationsPlugin();
+    if (!LocalNotifications) {
+      return { success: false, isNative: true, error: "plugin_unavailable" };
+    }
+
+    await ensureChannelAndActions(LocalNotifications);
     const perms = await requestNativeAlarmPermissions();
     if (perms.display !== "granted") {
       return { success: false, isNative: true, error: "Notification permission denied" };
     }
-    const myName = getUserName();
+    const { storageMod } = await getAlarmDataDependencies();
+    const myName = storageMod.getUserName();
     const fireAt = new Date(Date.now() + Math.max(2, delaySeconds) * 1000);
     const id = hashToPositiveInt(`test_${Date.now()}`, SNOOZE_ALARM_ID_BASE);
     await LocalNotifications.schedule({
@@ -602,6 +650,16 @@ export async function getNativeAlarmStatus() {
     };
   }
   try {
+    const LocalNotifications = await getLocalNotificationsPlugin();
+    if (!LocalNotifications) {
+      return {
+        isNative: true,
+        permission: "prompt",
+        exactAlarm: "unknown",
+        scheduledCount: 0,
+      };
+    }
+
     const [perm, pending] = await Promise.all([
       LocalNotifications.checkPermissions().catch(() => ({ display: "prompt" })),
       LocalNotifications.getPending().catch(() => ({ notifications: [] })),
@@ -637,39 +695,51 @@ export function initNativeStudyAlarms() {
     return () => {};
   }
   _nativeAlarmsInitialized = true;
+  let disposed = false;
 
-  try {
-    LocalNotifications.addListener("localNotificationActionPerformed", (action) => {
-      const actionId = action?.actionId;
-      const notif = action?.notification;
-      if (actionId === "snooze_10m") {
-        scheduleNativeSnoozeAlarm({
-          title: notif?.title,
-          body: notif?.body,
-          delayMinutes: 10,
-        }).catch(() => {});
+  getLocalNotificationsPlugin()
+    .then((LocalNotifications) => {
+      if (disposed || !LocalNotifications || typeof LocalNotifications.addListener !== "function") return;
+      return LocalNotifications.addListener("localNotificationActionPerformed", (action) => {
+        const actionId = action?.actionId;
+        const notif = action?.notification;
+        if (actionId === "snooze_10m") {
+          scheduleNativeSnoozeAlarm({
+            title: notif?.title,
+            body: notif?.body,
+            delayMinutes: 10,
+          }).catch(() => {});
+          return;
+        }
+        const targetUrl = notif?.extra?.url || "/goals";
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("apex-start-reminder-task", {
+              detail: { url: targetUrl, native: true, extra: notif?.extra || {} },
+            })
+          );
+        }
+      });
+    })
+    .then((handle) => {
+      if (disposed && handle && typeof handle.remove === "function") {
+        handle.remove().catch(() => {});
         return;
       }
-      const targetUrl = notif?.extra?.url || "/goals";
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent("apex-start-reminder-task", {
-            detail: { url: targetUrl, native: true, extra: notif?.extra || {} },
-          })
-        );
+      if (handle) {
+        _actionListenerHandle = handle;
       }
     })
-      .then((handle) => {
-        _actionListenerHandle = handle;
-      })
-      .catch(() => {});
-  } catch {}
+    .catch(() => {});
 
   const bootTimer = setTimeout(() => {
-    scheduleAllNativeStudyAlarms({ requestPermission: true }).catch(() => {});
+    if (!disposed) {
+      scheduleAllNativeStudyAlarms({ requestPermission: true }).catch(() => {});
+    }
   }, 0);
 
   return () => {
+    disposed = true;
     clearTimeout(bootTimer);
     if (_actionListenerHandle && typeof _actionListenerHandle.remove === "function") {
       _actionListenerHandle.remove().catch(() => {});

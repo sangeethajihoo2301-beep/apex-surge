@@ -1,22 +1,14 @@
 import { createRoot } from 'react-dom/client';
-import { Capacitor } from '@capacitor/core';
 import App from '@/App.jsx';
 import { ErrorBoundary, clearAppCacheAndReload } from '@/components/ErrorBoundary';
+import { isNativeCapacitorRuntime } from '@/lib/nativePlatform';
 import { notifyNativeAppReady } from '@/lib/nativeUpdater';
 import '@/index.css';
 
-const IS_NATIVE_CAPACITOR = (() => {
-  try {
-    return typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
-})();
-
 // CRITICAL: Immediately notify @capgo/capacitor-updater on native startup inside try/catch
 // so healthy builds never roll back. Never calls CapacitorUpdater.set() during render.
-if (IS_NATIVE_CAPACITOR) {
-  notifyNativeAppReady();
+if (isNativeCapacitorRuntime()) {
+  notifyNativeAppReady().catch(() => {});
 }
 
 function isBenignRuntimeMessage(msg) {
@@ -161,7 +153,7 @@ if (typeof window !== 'undefined') {
 // Single deduplicated Service Worker registration (shared with notifications.js)
 // Uses updateViaCache: 'none' so mobile browsers ALWAYS fetch fresh /sw.js and never stay stuck on stale broken SWs.
 // Disabled inside native Capacitor APK where assets load locally from disk & Capgo OTA bundles.
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !IS_NATIVE_CAPACITOR) {
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !isNativeCapacitorRuntime()) {
   window.__APEX_SW_REG_PROMISE__ = null;
 
   const triggerSwWarmup = (reg) => {
@@ -270,7 +262,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !IS_NATIVE_
   } else {
     document.addEventListener('DOMContentLoaded', () => setTimeout(registerSW, 20), { once: true });
   }
-} else if (typeof window !== 'undefined' && 'serviceWorker' in navigator && IS_NATIVE_CAPACITOR) {
+} else if (typeof window !== 'undefined' && 'serviceWorker' in navigator && isNativeCapacitorRuntime()) {
   setTimeout(() => {
     try {
       navigator.serviceWorker.getRegistrations().then((regs) => {

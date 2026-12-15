@@ -1,9 +1,15 @@
 import { getStorageItem, getStorageItemSync, setStorageItem } from "./offlineStorage.js";
 import { StorageManager, idbStore, memoryCache, safeParse, safeStringify, scheduleLocalStorageMirror } from "./StorageManager.js";
 import { CGL_2026_SHIFTS } from "../data/cgl2026Shifts.ts";
-import { getSessions } from "./storage.js";
 import { isQuizDiscarded } from "../utils/quizStorage.js";
 const saveUserProgressToFirestore = () => {};
+
+let _studySessionsProvider = null;
+export function registerStudySessionsProvider(fn) {
+  if (typeof fn === "function") {
+    _studySessionsProvider = fn;
+  }
+}
 
 export const SUBJECT_COLORS = {
   violet: { label: "Violet", dot: "bg-violet-500", text: "text-violet-600 dark:text-violet-400", soft: "bg-violet-500/10", border: "border-violet-500/30", solid: "bg-violet-500", hex: "#8b5cf6" },
@@ -2393,7 +2399,9 @@ function _buildUnifiedBaseStudyRecords(explicitSessions = null) {
   try {
     const baseSessions = Array.isArray(explicitSessions)
       ? explicitSessions
-      : getSessions({ includeStatsArchived: true });
+      : typeof _studySessionsProvider === "function"
+      ? _studySessionsProvider({ includeStatsArchived: true })
+      : [];
     if (Array.isArray(baseSessions)) {
       for (let i = 0; i < baseSessions.length; i++) ingestSessionItem(baseSessions[i]);
     }

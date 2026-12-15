@@ -12,20 +12,10 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { initLocalReminderEngine } from "./utils/localReminderEngine";
 import { installRecheckFocusLifecycleListeners } from "./utils/recheckFocusTracker";
-import { Capacitor } from "@capacitor/core";
+import { isNativeCapacitorRuntime } from "@/lib/nativePlatform";
 import { initNativeAutoUpdater } from "@/lib/nativeUpdater";
 import { initNativeStudyAlarms } from "@/lib/nativeAlarms";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
-
-const IS_NATIVE_CAPACITOR = (() => {
-  try {
-    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
-})();
-
-const RouterComponent = IS_NATIVE_CAPACITOR ? HashRouter : BrowserRouter;
 
 const UserNameModal = lazyWithRetry(() => import("./components/UserNameModal").then((m) => ({ default: m.UserNameModal })));
 const Syllabus = lazyWithRetry(() => import("./pages/Syllabus"));
@@ -51,13 +41,14 @@ const AuthenticatedApp = () => {
         navigate(event.data.url);
       }
     };
+    const isNative = isNativeCapacitorRuntime();
     window.addEventListener("apex-start-reminder-task", handleStartReminderTask);
-    if (!IS_NATIVE_CAPACITOR && "serviceWorker" in navigator) {
+    if (!isNative && "serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", handleSwMessage);
     }
     return () => {
       window.removeEventListener("apex-start-reminder-task", handleStartReminderTask);
-      if (!IS_NATIVE_CAPACITOR && "serviceWorker" in navigator) {
+      if (!isNative && "serviceWorker" in navigator) {
         navigator.serviceWorker.removeEventListener("message", handleSwMessage);
       }
     };
@@ -145,6 +136,8 @@ function App() {
       }
     };
   }, []);
+
+  const RouterComponent = isNativeCapacitorRuntime() ? HashRouter : BrowserRouter;
 
   return (
     <ErrorBoundary>
