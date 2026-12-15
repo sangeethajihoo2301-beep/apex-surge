@@ -1,0 +1,181 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Top-level metadata and overall progress metrics for an authenticated user account",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "nameUpdatedAt": { "type": "number", "description": "Timestamp in ms for Last-Write-Wins name resolution" },
+        "isCustomName": { "type": "boolean", "description": "Whether the user explicitly customized their profile name" },
+        "photoURL": { "type": "string", "maxLength": 200000 },
+        "photoUpdatedAt": { "type": "number", "description": "Timestamp in ms for avatar resolution" },
+        "profile": { "type": "object", "description": "User profile settings (display_name, avatar_url, photo_base64, target_year)" },
+        "quizScores": { "type": "object", "description": "Aggregated quiz scores, total attempts, and mock stats" },
+        "subjectCompletion": { "type": "object", "description": "Subject-wise completion percentages and chapter checkmarks" },
+        "studyStatistics": { "type": "object", "description": "Study duration, streak counts, and activity logs" },
+        "lastUpdatedAt": { "type": "number", "description": "Authoritative last local mutation timestamp in ms for cross-device sync" },
+        "lastLoginAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid"]
+    },
+    "StudyDataDocument": {
+      "title": "StudyDataDocument",
+      "description": "Structured Testbook-style study document (progress, activeDrafts, attempts) under users/{userId}/studyData/{docId}",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "lastUpdatedAt": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "Scorecard": {
+      "title": "Scorecard",
+      "description": "Completed quiz or mock test scorecard record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "quizId": { "type": "string", "maxLength": 128 },
+        "score": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "timestamp": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["quizId"]
+    },
+    "UserStoreData": {
+      "title": "UserStoreData",
+      "description": "Partitioned data storage collection document for each app subsystem (mocks, drafts, sessions, tasks, notes, etc.)",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "maxLength": 128 },
+        "payload": { "type": "string" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["key"]
+    },
+    "UserBackupSnapshot": {
+      "title": "UserBackupSnapshot",
+      "description": "Master app state mirror or historical time-machine backup capturing complete study state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 256 },
+        "timestamp": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "label": { "type": "string", "maxLength": 128 },
+        "payload": { "type": "string" },
+        "state": { "type": "object", "description": "Monolithic application state mirror" },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "nameUpdatedAt": { "type": "number" },
+        "isCustomName": { "type": "boolean" },
+        "lastUpdatedAt": { "type": "number" },
+        "deviceTimestamp": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "QuestionOverride": {
+      "title": "QuestionOverride",
+      "description": "User-edited and validated question correction record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "key": { "type": "string", "maxLength": 128 },
+        "question": { "type": "string", "maxLength": 2000 },
+        "options": { "type": "array" },
+        "answer": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 4000 },
+        "subject": { "type": "string", "maxLength": 64 },
+        "validationSource": { "type": "string", "maxLength": 128 },
+        "autoCorrected": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["key", "question"]
+    },
+    "PushSchedule": {
+      "title": "PushSchedule",
+      "description": "Persisted Web Push subscription, daily study slot/task schedule, and per-slot lastSentKeys deduplication map",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "subscription": { "type": "object", "description": "W3C Web Push PushSubscription object" },
+        "slots": { "type": "array", "description": "Daily study goal slot triggers" },
+        "tasks": { "type": "array", "description": "Scheduled task reminders" },
+        "reminders": { "type": "array", "description": "Combined normalized reminder list" },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "lastSentKeys": { "type": "object", "description": "Map of dateKeyIST_slotId keys to sent timestamps" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "timezone"]
+    },
+    "UserEmailMapping": {
+      "title": "UserEmailMapping",
+      "description": "Owner-scoped email to UID profile resolution record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["uid"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Root profile and overall progress document for an authenticated user"
+    },
+    "/users/{userId}/studyData/{docId}": {
+      "schema": "StudyDataDocument",
+      "description": "Structured Testbook-style study state documents (progress, activeDrafts, attempts)"
+    },
+    "/users/{userId}/scorecards/{scorecardId}": {
+      "schema": "Scorecard",
+      "description": "Completed quiz and mock test scorecards"
+    },
+    "/users/{userId}/data/{key}": {
+      "schema": "UserStoreData",
+      "description": "Partitioned data record for each storage collection"
+    },
+    "/users/{userId}/questionOverrides/{overrideKey}": {
+      "schema": "QuestionOverride",
+      "description": "Individually versioned validated question overrides synced with Firestore"
+    },
+    "/users/{userId}/appState/{docId}": {
+      "schema": "UserBackupSnapshot",
+      "description": "Current monolithic app state mirror"
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": "UserBackupSnapshot",
+      "description": "Historical time-machine backup snapshots"
+    },
+    "/users/{userId}/pushSubscriptions/{deviceId}": {
+      "schema": "PushSchedule",
+      "description": "Per-device Web Push subscription, daily slot schedule, and sent-reminder deduplication map"
+    },
+    "/push_schedules/{deviceId}": {
+      "schema": "PushSchedule",
+      "description": "Server-indexed Web Push schedules owned by authenticated users for closed-app reminder dispatch"
+    },
+    "/user_emails/{emailDoc}": {
+      "schema": "UserEmailMapping",
+      "description": "Owner-scoped email-to-UID profile registry"
+    },
+    "/backups/{backupId}": {
+      "schema": "UserBackupSnapshot",
+      "description": "Owner-scoped legacy rescue backup snapshots"
+    },
+    "/apex_surges_sync/{syncId}": {
+      "schema": "UserBackupSnapshot",
+      "description": "Owner-scoped legacy cross-device sync snapshots"
+    }
+  }
+}

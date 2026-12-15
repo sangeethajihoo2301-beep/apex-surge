@@ -1,0 +1,363 @@
+import { Capacitor } from "@capacitor/core";
+import { App as CapacitorApp } from "@capacitor/app";
+import { CapacitorUpdater } from "@capgo/capacitor-updater";
+
+const OTA_INSTALLED_VERSION_KEY = "apex_ota_installed_version_v1";
+const OTA_LAST_CHECK_AT_KEY = "apex_ota_last_check_at_v1";
+const OTA_PENDING_BUNDLE_KEY = "apex_ota_pending_bundle_v1";
+
+let _initialized = false;
+let _appStateListenerHandle = null;
+let _pendingBundle = null;
+let _checkInFlight = null;
+
+/**
+ * Returns true strictly when running inside a native Capacitor Android/iOS shell.
+ * Guarantees web browsers & AI Studio preview never invoke native plugins.
+ */
+export function isNativeRuntime() {
+  try {
+    return typeof Capacitor !== "undefined" && Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+export function getUpdateManifestUrl() {
+  const url = (import.meta.env?.VITE_UPDATE_MANIFEST_URL || "").trim();
+  return url;
+}
+
+/**
+ * Compare remote version against local version.
+ * Supports integer build numbers (e.g. GitHub Actions run_number "42" > "41")
+ * as well as dotted semver strings (e.g. "9.4.0" > "9.3.0").
+ */
+export function isVersionNewer(remoteVersion, currentVersion) {
+  const remote = String(remoteVersion || "").trim().replace(/^v/i, "");
+  const current = String(currentVersion || "").trim().replace(/^v/i, "");
+  if (!remote) return false;
+  if (!current || current === "builtin" || current === "0") return true;
+  if (remote === current) return false;
+
+  const rParts = remote.split(".").map((p) => Number.parseInt(p, 10));
+  const cParts = current.split(".").map((p) => Number.parseInt(p, 10));
+  const allNumeric = rParts.every((n) => !Number.isNaN(n)) && cParts.every((n) => !Number.isNaN(n));
+
+  if (allNumeric) {
+    const maxLen = Math.max(rParts.length, cParts.length);
+    for (let i = 0; i < maxLen; i++) {
+      const rVal = rParts[i] ?? 0;
+      const cVal = cParts[i] ?? 0;
+      if (rVal > cVal) return true;
+      if (rVal < cVal) return false;
+    }
+    return false;
+  }
+
+  return remote !== current;
+}
+
+function readStoredPendingBundle() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(OTA_PENDING_BUNDLE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.id ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingBundle(bundle) {
+  _pendingBundle = bundle;
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (bundle && bundle.id) {
+      localStorage.setItem(OTA_PENDING_BUNDLE_KEY, JSON.stringify(bundle));
+    } else {
+      localStorage.removeItem(OTA_PENDING_BUNDLE_KEY);
+    }
+  } catch {}
+}
+
+export function getPendingUpdateInfo() {
+  return _pendingBundle || readStoredPendingBundle();
+}
+
+export async function getInstalledAppVersion() {
+  let stored = "";
+  try {
+    if (typeof localStorage !== "undefined") {
+      stored = localStorage.getItem(OTA_INSTALLED_VERSION_KEY) || "";
+    }
+  } catch {}
+
+  if (!isNativeRuntime()) {
+    return {
+      isNative: false,
+      version: stored || "web",
+      bundleId: "web",
+      manifestConfigured: Boolean(getUpdateManifestUrl()),
+    };
+  }
+
+  try {
+    const current = await CapacitorUpdater.current();
+    const bundleVersion = current?.bundle?.version;
+    const nativeVersion = current?.native;
+    const effectiveVersion =
+      bundleVersion && bundleVersion !== "builtin"
+        ? String(bundleVersion)
+        : stored || (nativeVersion ? String(nativeVersion) : "0");
+
+    return {
+      isNative: true,
+      version: effectiveVersion,
+      bundleId: current?.bundle?.id || "builtin",
+      nativeVersion: nativeVersion || "1.0.0",
+      manifestConfigured: Boolean(getUpdateManifestUrl()),
+    };
+  } catch {
+    return {
+      isNative: true,
+      version: stored || "0",
+      bundleId: "builtin",
+      manifestConfigured: Boolean(getUpdateManifestUrl()),
+    };
+  }
+}
+
+/**
+ * Apply a previously downloaded OTA bundle via CapacitorUpdater.set({ id }).
+ */
+export async function applyPendingAppUpdate(bundleOverride = null) {
+  if (!isNativeRuntime()) {
+    return { applied: false, reason: "web" };
+  }
+
+  const target = bundleOverride || _pendingBundle || readStoredPendingBundle();
+  if (!target || !target.id) {
+    return { applied: false, reason: "no_pending_bundle" };
+  }
+
+  try {
+    await CapacitorUpdater.set({ id: target.id });
+    try {
+      if (typeof localStorage !== "undefined" && target.version) {
+        localStorage.setItem(OTA_INSTALLED_VERSION_KEY, String(target.version));
+      }
+    } catch {}
+    savePendingBundle(null);
+    return { applied: true, version: target.version, id: target.id };
+  } catch (err) {
+    console.warn("[NativeUpdater] Failed to apply downloaded bundle:", err);
+    return { applied: false, reason: err?.message || "apply_failed" };
+  }
+}
+
+/**
+ * Fetch GitHub Releases latest.json ({ version, url }) and silently download if newer.
+ * The downloaded bundle is applied on next app pause/restart (or on demand via applyPendingAppUpdate).
+ */
+export async function checkForAppUpdate({ silent = true } = {}) {
+  if (!isNativeRuntime()) {
+    return {
+      status: "web",
+      message: "OTA updates run on the native Android app (APK). Web preview always serves the latest build.",
+    };
+  }
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return {
+      status: "offline",
+      message: "You are offline. Connect to the internet to check for updates.",
+    };
+  }
+
+  const manifestUrl = getUpdateManifestUrl();
+  if (!manifestUrl) {
+    return {
+      status: "unconfigured",
+      message: "VITE_UPDATE_MANIFEST_URL is not configured in this build.",
+    };
+  }
+
+  if (_checkInFlight) {
+    return _checkInFlight;
+  }
+
+  _checkInFlight = (async () => {
+    try {
+      const separator = manifestUrl.includes("?") ? "&" : "?";
+      const fetchUrl = `${manifestUrl}${separator}t=${Date.now()}`;
+      const response = await fetch(fetchUrl, {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+
+      if (!response.ok) {
+        return {
+          status: "error",
+          message: `Update manifest check failed (HTTP ${response.status}).`,
+        };
+      }
+
+      const manifest = await response.json();
+      const remoteVersion = String(manifest?.version ?? "").trim();
+      const downloadUrl = String(manifest?.url ?? "").trim();
+
+      if (!remoteVersion || !downloadUrl || !/^https:\/\//i.test(downloadUrl)) {
+        return {
+          status: "error",
+          message: "Invalid update manifest format (requires version and https url).",
+        };
+      }
+
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(OTA_LAST_CHECK_AT_KEY, String(Date.now()));
+        }
+      } catch {}
+
+      const installed = await getInstalledAppVersion();
+      if (!isVersionNewer(remoteVersion, installed.version)) {
+        return {
+          status: "up-to-date",
+          currentVersion: installed.version,
+          remoteVersion,
+          message: `You're on the latest version (v${installed.version}).`,
+        };
+      }
+
+      // Already downloaded and waiting to apply on pause/restart
+      const existingPending = getPendingUpdateInfo();
+      if (existingPending && String(existingPending.version) === remoteVersion && existingPending.id) {
+        return {
+          status: "ready",
+          bundle: existingPending,
+          currentVersion: installed.version,
+          remoteVersion,
+          message: `Update v${remoteVersion} is already downloaded and will apply on next pause/restart.`,
+        };
+      }
+
+      const bundle = await CapacitorUpdater.download({
+        version: remoteVersion,
+        url: downloadUrl,
+      });
+
+      if (!bundle || !bundle.id) {
+        return {
+          status: "error",
+          message: "Update download did not return a valid bundle ID.",
+        };
+      }
+
+      const pendingMeta = {
+        id: bundle.id,
+        version: remoteVersion,
+        downloadedAt: Date.now(),
+      };
+      savePendingBundle(pendingMeta);
+
+      // Also mark as next bundle for cold restarts when supported by plugin version
+      if (typeof CapacitorUpdater.next === "function") {
+        await CapacitorUpdater.next({ id: bundle.id }).catch(() => {});
+      }
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("apex-ota-update-ready", {
+            detail: pendingMeta,
+          })
+        );
+      }
+
+      return {
+        status: "downloaded",
+        bundle: pendingMeta,
+        currentVersion: installed.version,
+        remoteVersion,
+        message: `Update v${remoteVersion} downloaded! It will apply automatically when you pause or restart the app.`,
+      };
+    } catch (err) {
+      if (!silent) {
+        console.warn("[NativeUpdater] Update check error:", err);
+      }
+      return {
+        status: "error",
+        message: err?.message || "Could not check for updates right now.",
+      };
+    } finally {
+      _checkInFlight = null;
+    }
+  })();
+
+  return _checkInFlight;
+}
+
+/**
+ * Initialize self-hosted OTA auto-updater on native startup.
+ * 1. ALWAYS calls CapacitorUpdater.notifyAppReady() immediately so working builds never roll back.
+ * 2. Registers an appStateChange listener to apply downloaded bundles via CapacitorUpdater.set({ id }) on pause.
+ * 3. Runs a non-blocking silent update check when online.
+ */
+export function initNativeAutoUpdater() {
+  if (!isNativeRuntime()) {
+    return () => {};
+  }
+
+  // CRITICAL: Always confirm app boot immediately so CapacitorUpdater never triggers rollback
+  try {
+    CapacitorUpdater.notifyAppReady().catch((err) => {
+      console.warn("[NativeUpdater] notifyAppReady notice:", err);
+    });
+  } catch (err) {
+    console.warn("[NativeUpdater] notifyAppReady sync notice:", err);
+  }
+
+  if (_initialized) {
+    return () => {};
+  }
+  _initialized = true;
+
+  // Hydrate any pending bundle saved before reload
+  _pendingBundle = readStoredPendingBundle();
+
+  // Apply downloaded bundle seamlessly when the user pauses / backgrounds the app
+  try {
+    CapacitorApp.addListener("appStateChange", async ({ isActive }) => {
+      if (!isActive) {
+        const pending = getPendingUpdateInfo();
+        if (pending && pending.id) {
+          await applyPendingAppUpdate(pending);
+        }
+      } else if (typeof navigator !== "undefined" && navigator.onLine !== false) {
+        // Silently check when returning to foreground
+        checkForAppUpdate({ silent: true }).catch(() => {});
+      }
+    })
+      .then((handle) => {
+        _appStateListenerHandle = handle;
+      })
+      .catch(() => {});
+  } catch {}
+
+  // Kick off silent background check shortly after startup
+  const startupCheckTimer = setTimeout(() => {
+    if (typeof navigator !== "undefined" && navigator.onLine !== false) {
+      checkForAppUpdate({ silent: true }).catch(() => {});
+    }
+  }, 3500);
+
+  return () => {
+    clearTimeout(startupCheckTimer);
+    if (_appStateListenerHandle && typeof _appStateListenerHandle.remove === "function") {
+      _appStateListenerHandle.remove().catch(() => {});
+      _appStateListenerHandle = null;
+    }
+    _initialized = false;
+  };
+}

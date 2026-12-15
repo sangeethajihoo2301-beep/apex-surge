@@ -1,0 +1,226 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 220 26% 97%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 239 74% 58%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 20% 93%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 220 18% 93%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 220 22% 93%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 17% 89%;
+    --input: 220 17% 89%;
+    --ring: 239 74% 58%;
+    --chart-1: 239 74% 58%;
+    --chart-2: 160 64% 40%;
+    --chart-3: 32 90% 50%;
+    --chart-4: 263 65% 58%;
+    --chart-5: 345 75% 54%;
+    --radius: 0.75rem;
+    --font-heading: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-body: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  .dark {
+    --background: 222 24% 7%;
+    --foreground: 210 30% 96%;
+    --card: 222 20% 11%;
+    --card-foreground: 210 30% 96%;
+    --popover: 222 20% 11%;
+    --popover-foreground: 210 30% 96%;
+    --primary: 238 82% 68%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 16% 16%;
+    --secondary-foreground: 210 30% 96%;
+    --muted: 220 16% 16%;
+    --muted-foreground: 215 16% 62%;
+    --accent: 220 16% 16%;
+    --accent-foreground: 210 30% 96%;
+    --destructive: 0 62% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 218 16% 19%;
+    --input: 218 16% 19%;
+    --ring: 238 82% 68%;
+    --chart-1: 238 82% 68%;
+    --chart-2: 160 60% 48%;
+    --chart-3: 35 85% 58%;
+    --chart-4: 270 68% 66%;
+    --chart-5: 345 75% 60%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html, body, #root {
+    min-height: 100dvh;
+    background-color: hsl(var(--background));
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground font-body antialiased;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  button, a, [role="tab"], [role="button"], .select-none { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+  button:active, a:active, [role="button"]:active, [role="tab"]:active { opacity: 0.84; transition: opacity 0.08s ease-out; }
+}
+
+@layer utilities {
+  .safe-area {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Hide browser scrollbars (WebView optimization) */
+  * { scrollbar-width: none; -ms-overflow-style: none; }
+  ::-webkit-scrollbar { width: 0; height: 0; display: none; }
+}
+
+/* ── Vibe themes (cozy pastel palettes) ── */
+html.vibe-lavender { --primary: 263 75% 55%; --ring: 263 75% 55%; --chart-1: 263 75% 55%; --chart-2: 280 60% 60%; --background: 263 45% 96%; --card: 263 30% 99%; --muted: 263 25% 92%; --accent: 263 30% 90%; --border: 263 22% 87%; }
+html.vibe-lavender.dark { --primary: 263 75% 68%; --ring: 263 75% 68%; --chart-1: 263 75% 68%; --chart-2: 280 60% 70%; --background: 263 30% 7%; --card: 263 25% 10%; }
+
+html.vibe-deep-lavender { --primary: 263 80% 45%; --ring: 263 80% 45%; --chart-1: 263 80% 45%; --chart-2: 280 65% 55%; --background: 263 38% 93%; --card: 263 33% 96%; --muted: 263 28% 88%; --accent: 263 33% 88%; --border: 263 25% 84%; }
+html.vibe-deep-lavender.dark { --primary: 263 80% 58%; --ring: 263 80% 58%; --chart-1: 263 80% 58%; --chart-2: 280 65% 65%; --background: 263 28% 7%; --card: 263 22% 10%; }
+
+html.vibe-soft-lavender { --primary: 263 65% 62%; --ring: 263 65% 62%; --chart-1: 263 65% 62%; --chart-2: 280 55% 68%; --background: 263 50% 97%; --card: 263 45% 99%; --muted: 263 30% 93%; --accent: 263 35% 93%; --border: 263 28% 89%; }
+html.vibe-soft-lavender.dark { --primary: 263 65% 72%; --ring: 263 65% 72%; --chart-1: 263 65% 72%; --chart-2: 280 55% 75%; --background: 263 30% 7%; --card: 263 25% 10%; }
+
+html.vibe-flowers { --primary: 330 70% 60%; --ring: 330 70% 60%; --chart-1: 330 70% 60%; --chart-2: 300 55% 60%; --background: 340 55% 98%; }
+html.vibe-flowers.dark { --primary: 330 70% 72%; --ring: 330 70% 72%; --chart-1: 330 70% 72%; --chart-2: 300 55% 65%; --background: 330 28% 8%; --card: 330 22% 11%; }
+
+html.vibe-nature { --primary: 150 55% 44%; --ring: 150 55% 44%; --chart-1: 150 55% 44%; --chart-2: 100 50% 50%; --background: 150 45% 97%; }
+html.vibe-nature.dark { --primary: 150 55% 58%; --ring: 150 55% 58%; --chart-1: 150 55% 58%; --chart-2: 100 50% 58%; --background: 150 28% 7%; --card: 150 22% 10%; }
+
+html.vibe-teddy { --primary: 28 75% 55%; --ring: 28 75% 55%; --chart-1: 28 75% 55%; --chart-2: 20 70% 58%; --background: 30 50% 98%; }
+html.vibe-teddy.dark { --primary: 28 75% 66%; --ring: 28 75% 66%; --chart-1: 28 75% 66%; --chart-2: 20 70% 62%; --background: 28 25% 8%; --card: 28 20% 11%; }
+
+html.vibe-love { --primary: 350 75% 60%; --ring: 350 75% 60%; --chart-1: 350 75% 60%; --chart-2: 0 70% 64%; --background: 350 55% 98%; }
+html.vibe-love.dark { --primary: 350 75% 70%; --ring: 350 75% 70%; --chart-1: 350 75% 70%; --chart-2: 0 70% 66%; --background: 350 28% 8%; --card: 350 22% 11%; }
+
+html.vibe-study { --primary: 220 70% 60%; --ring: 220 70% 60%; --chart-1: 220 70% 60%; --chart-2: 200 65% 55%; --background: 220 45% 98%; }
+html.vibe-study.dark { --primary: 220 70% 72%; --ring: 220 70% 72%; --chart-1: 220 70% 72%; --chart-2: 200 65% 62%; --background: 220 30% 7%; --card: 220 24% 10%; }
+
+/* ── Eye Comfort Mode (warm low-blue-light paper, crisp espresso text > 9:1 contrast) ── */
+html.eye-comfort,
+html[class*="vibe-"].eye-comfort {
+  --background: 38 42% 91%;
+  --foreground: 28 34% 13%;
+  --card: 40 48% 95%;
+  --card-foreground: 28 34% 13%;
+  --popover: 40 48% 95%;
+  --popover-foreground: 28 34% 13%;
+  --primary: 258 56% 47%;
+  --primary-foreground: 40 45% 98%;
+  --secondary: 37 32% 86%;
+  --secondary-foreground: 28 34% 13%;
+  --muted: 37 30% 87%;
+  --muted-foreground: 30 22% 32%;
+  --accent: 38 35% 85%;
+  --accent-foreground: 28 34% 13%;
+  --border: 36 25% 79%;
+  --input: 36 25% 79%;
+  --ring: 258 56% 47%;
+}
+
+/* ── Quiet Dark Mode (soft matte low-glare charcoal, bright high-contrast readable text) ── */
+html.dark.quiet-dark,
+html[class*="vibe-"].dark.quiet-dark {
+  --background: 224 20% 10%;
+  --foreground: 214 28% 93%;
+  --card: 224 18% 14%;
+  --card-foreground: 214 28% 93%;
+  --popover: 224 18% 15%;
+  --popover-foreground: 214 28% 93%;
+  --primary: 255 82% 75%;
+  --primary-foreground: 224 30% 10%;
+  --secondary: 223 16% 20%;
+  --secondary-foreground: 214 28% 93%;
+  --muted: 223 16% 19%;
+  --muted-foreground: 215 20% 74%;
+  --accent: 223 16% 21%;
+  --accent-foreground: 214 28% 93%;
+  --border: 222 15% 25%;
+  --input: 222 15% 25%;
+  --ring: 255 82% 75%;
+}
+
+html.dark.quiet-dark input,
+html.dark.quiet-dark textarea,
+html.dark.quiet-dark select {
+  color: hsl(var(--foreground));
+}
+
+/* ── KaTeX & Math Typography Enhancements (Mobile-First Wrap & Exam Clarity) ── */
+.math-rendered {
+  word-break: break-word;
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+/* Pure offline KaTeX math rendering with zero text distortion */
+.katex {
+  font-size: 1.05em;
+  text-rendering: optimizeLegibility;
+  white-space: normal;
+  max-width: 100%;
+}
+
+.katex,
+.katex-html,
+.katex .mathnormal,
+.katex .mord,
+.katex .mbin,
+.katex .mrel,
+.katex .mop {
+  font-weight: normal;
+}
+
+.katex-html {
+  white-space: normal;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.katex-display {
+  margin: 0.4em 0 !important;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+
+.katex-display > .katex {
+  white-space: normal;
+  text-align: center;
+}
+
+.math-renderer {
+  font-weight: normal;
+}
+
+/* Zero red error leaks in KaTeX math rendering */
+.katex-error {
+  color: inherit !important;
+  font-family: inherit !important;
+  background: transparent !important;
+}

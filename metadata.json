@@ -1,0 +1,8 @@
+{
+  "name": "Apex Surge",
+  "description": "Apex Surge - Comprehensive SSC Exam Preparation, Focus Timer, Mock Tests & PWA Offline Companion",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

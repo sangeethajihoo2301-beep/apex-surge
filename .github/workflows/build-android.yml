@@ -1,0 +1,236 @@
+name: Build Android APK & OTA Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Apex Surge Android APK + Self-Hosted OTA Bundle
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up JDK 21 (Required for Capacitor 8 / Android SDK 36)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Ensure Android SDK 36 & Build Tools
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" || true
+          fi
+
+      - name: Install dependencies & build web bundle
+        env:
+          VITE_UPDATE_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/latest/latest.json
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package dist.zip & generate latest.json OTA manifest
+        env:
+          BUILD_VERSION: ${{ github.run_number }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          (cd dist && zip -r ../dist.zip .)
+          cat <<EOF > latest.json
+          {
+            "version": "${BUILD_VERSION}",
+            "url": "https://github.com/${REPO_SLUG}/releases/download/latest/dist.zip"
+          }
+          EOF
+          cat latest.json
+
+      - name: Add Android platform (if missing)
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: Copy native Strict Study Blocker Kotlin files & patch Android project
+        run: |
+          set -e
+          JAVA_DIR="android/app/src/main/java/com/saju/apexsurge"
+          RES_XML_DIR="android/app/src/main/res/xml"
+          mkdir -p "$JAVA_DIR" "$RES_XML_DIR"
+
+          cp native-android/StrictStudyAccessibilityService.kt "$JAVA_DIR/StrictStudyAccessibilityService.kt"
+          cp native-android/StrictStudyPlugin.kt "$JAVA_DIR/StrictStudyPlugin.kt"
+          cp native-android/accessibility_service_config.xml "$RES_XML_DIR/accessibility_service_config.xml"
+
+          node --input-type=commonjs <<'NODE_EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          // 1. Patch AndroidManifest.xml with exact alarms, notifications & AccessibilityService
+          const manifestPath = path.join('android', 'app', 'src', 'main', 'AndroidManifest.xml');
+          let manifest = fs.readFileSync(manifestPath, 'utf8');
+
+          const permissions = [
+            '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+            '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+            '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+            '<uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" />',
+          ];
+
+          for (const perm of permissions) {
+            const nameMatch = perm.match(/android:name="([^"]+)"/);
+            if (nameMatch && !manifest.includes(nameMatch[1])) {
+              manifest = manifest.replace('<application', `    ${perm}\n\n    <application`);
+            }
+          }
+
+          const serviceXml = `
+        <service
+            android:name=".StrictStudyAccessibilityService"
+            android:label="Apex Surge Strict Study Blocker"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+`;
+          if (!manifest.includes('StrictStudyAccessibilityService')) {
+            manifest = manifest.replace('</application>', `${serviceXml}    </application>`);
+          }
+          fs.writeFileSync(manifestPath, manifest, 'utf8');
+
+          // 2. Inject accessibility description string into res/values/strings.xml
+          const stringsPath = path.join('android', 'app', 'src', 'main', 'res', 'values', 'strings.xml');
+          if (fs.existsSync(stringsPath)) {
+            let stringsXml = fs.readFileSync(stringsPath, 'utf8');
+            if (!stringsXml.includes('strict_study_accessibility_description')) {
+              stringsXml = stringsXml.replace(
+                '</resources>',
+                '    <string name="strict_study_accessibility_description">Apex Surge Strict Study Blocker blocks WhatsApp, browser distractions, and YouTube Shorts while allowing normal study videos.</string>\n</resources>'
+              );
+              fs.writeFileSync(stringsPath, stringsXml, 'utf8');
+            }
+          }
+
+          // 3. Register StrictStudyPlugin inside MainActivity.java
+          const mainActivityPath = path.join('android', 'app', 'src', 'main', 'java', 'com', 'saju', 'apexsurge', 'MainActivity.java');
+          if (fs.existsSync(mainActivityPath)) {
+            let mainJava = fs.readFileSync(mainActivityPath, 'utf8');
+            if (!mainJava.includes('StrictStudyPlugin')) {
+              if (!mainJava.includes('import android.os.Bundle;')) {
+                mainJava = mainJava.replace(
+                  'import com.getcapacitor.BridgeActivity;',
+                  'import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;'
+                );
+              }
+              mainJava = mainJava.replace(
+                /public class MainActivity extends BridgeActivity\s*\{[\s\S]*?\}/,
+                `public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(StrictStudyPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}`
+              );
+              fs.writeFileSync(mainActivityPath, mainJava, 'utf8');
+            }
+          }
+
+          // 4. Enable Kotlin Android plugin in android/build.gradle and android/app/build.gradle
+          const rootGradlePath = path.join('android', 'build.gradle');
+          if (fs.existsSync(rootGradlePath)) {
+            let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
+            if (!rootGradle.includes('kotlin-gradle-plugin')) {
+              rootGradle = rootGradle.replace(
+                /dependencies\s*\{/,
+                "dependencies {\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.20'"
+              );
+              fs.writeFileSync(rootGradlePath, rootGradle, 'utf8');
+            }
+          }
+
+          const appGradlePath = path.join('android', 'app', 'build.gradle');
+          if (fs.existsSync(appGradlePath)) {
+            let appGradle = fs.readFileSync(appGradlePath, 'utf8');
+            if (!appGradle.includes("apply plugin: 'kotlin-android'") && !appGradle.includes('org.jetbrains.kotlin.android')) {
+              appGradle = appGradle.replace(
+                "apply plugin: 'com.android.application'",
+                "apply plugin: 'com.android.application'\napply plugin: 'kotlin-android'"
+              );
+            }
+            if (!appGradle.includes('kotlinOptions')) {
+              const compileBlock = appGradle.includes('compileOptions')
+                ? ''
+                : "    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_21\n        targetCompatibility JavaVersion.VERSION_21\n    }\n";
+              appGradle = appGradle.replace(
+                /android\s*\{/,
+                `android {\n${compileBlock}    kotlinOptions {\n        jvmTarget = '21'\n    }`
+              );
+            }
+            fs.writeFileSync(appGradlePath, appGradle, 'utf8');
+          }
+          NODE_EOF
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build Android APK (Signed Release if KEYSTORE_BASE64 exists, else Debug)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          chmod +x android/gradlew
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Building signed release APK..."
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+            (
+              cd android
+              ./gradlew assembleRelease \
+                -Pandroid.injected.signing.store.file="$(pwd)/app/release-keystore.jks" \
+                -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+                -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+                -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            )
+            APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+            cp "$APK_PATH" apex-surge.apk
+          else
+            echo "KEYSTORE_BASE64 not set — building debug APK..."
+            (cd android && ./gradlew assembleDebug)
+            cp android/app/build/outputs/apk/debug/app-debug.apk apex-surge.apk
+          fi
+          ls -lh apex-surge.apk dist.zip latest.json
+
+      - name: Publish rolling 'latest' GitHub Release (APK + OTA dist.zip + latest.json)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Apex Surge Latest (Build #${{ github.run_number }})
+          body: |
+            Automated Capacitor 8 Android build **#${{ github.run_number }}** from `${{ github.sha }}`.
+
+            - **`apex-surge.apk`** — Direct Android APK install
+            - **`dist.zip`** & **`latest.json`** — Free self-hosted Capgo OTA auto-update bundle
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: |
+            apex-surge.apk
+            dist.zip
+            latest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+    <title>Apex Surge</title>
+    <meta name="description" content="Apex Surge - Comprehensive SSC Exam Preparation, Focus Timer, Mock Tests & PWA Offline Companion" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      // Suppress benign Vite HMR WebSocket errors in preview environment where HMR is disabled
+      (function() {
+        var OrigWebSocket = window.WebSocket;
+        if (OrigWebSocket) {
+          var WrappedWebSocket = function(url, protocols) {
+            if (protocols === 'vite-hmr' || protocols === 'vite-ping' || (typeof url === 'string' && url.indexOf('token=') !== -1)) {
+              var dummy = {
+                url: url,
+                readyState: 1,
+                OPEN: 1,
+                CONNECTING: 0,
+                CLOSING: 2,
+                CLOSED: 3,
+                send: function() {},
+                close: function() {},
+                addEventListener: function(type, fn) {
+                  if (type === 'open' && typeof fn === 'function') {
+                    setTimeout(function() { try { fn({ type: 'open' }); } catch (e) {} }, 0);
+                  }
+                },
+                removeEventListener: function() {}
+              };
+              return dummy;
+            }
+            return protocols !== undefined ? new OrigWebSocket(url, protocols) : new OrigWebSocket(url);
+          };
+          WrappedWebSocket.prototype = OrigWebSocket.prototype;
+          WrappedWebSocket.CONNECTING = OrigWebSocket.CONNECTING;
+          WrappedWebSocket.OPEN = OrigWebSocket.OPEN;
+          WrappedWebSocket.CLOSING = OrigWebSocket.CLOSING;
+          WrappedWebSocket.CLOSED = OrigWebSocket.CLOSED;
+          window.WebSocket = WrappedWebSocket;
+        }
+
+        var origConsoleError = console.error;
+        console.error = function() {
+          for (var i = 0; i < arguments.length; i++) {
+            var arg = arguments[i];
+            var msg = (arg && (arg.message || String(arg))) || '';
+            if (msg.indexOf('WebSocket closed without opened') !== -1 || msg.indexOf('failed to connect to websocket') !== -1) {
+              return;
+            }
+            if (
+              msg.indexOf('resource-exhausted') !== -1 ||
+              msg.indexOf('Quota limit exceeded') !== -1 ||
+              msg.indexOf('Free daily write units') !== -1 ||
+              msg.indexOf('Using maximum backoff delay') !== -1
+            ) {
+              try {
+                var until = String(Date.now() + 8 * 3600 * 1000);
+                localStorage.setItem('ssc_firestore_quota_exhausted_until', until);
+                sessionStorage.setItem('ssc_firestore_quota_exhausted_until', until);
+                window.dispatchEvent(new CustomEvent('apex-firestore-quota-exhausted'));
+              } catch (e) {}
+              return;
+            }
+          }
+          return origConsoleError.apply(console, arguments);
+        };
+
+        window.addEventListener('error', function(e) {
+          var msg = (e && e.message) || '';
+          if (
+            msg.indexOf('WebSocket') !== -1 ||
+            msg.indexOf('closed without opened') !== -1 ||
+            msg.indexOf('resource-exhausted') !== -1 ||
+            msg.indexOf('Quota limit exceeded') !== -1
+          ) {
+            e.stopImmediatePropagation();
+            e.preventDefault();
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function(e) {
+          var r = e && e.reason;
+          var msg = (r && (r.message || String(r))) || '';
+          if (
+            msg.indexOf('WebSocket') !== -1 ||
+            msg.indexOf('closed without opened') !== -1 ||
+            msg.indexOf('resource-exhausted') !== -1 ||
+            msg.indexOf('Quota limit exceeded') !== -1
+          ) {
+            try {
+              var until = String(Date.now() + 8 * 3600 * 1000);
+              localStorage.setItem('ssc_firestore_quota_exhausted_until', until);
+              sessionStorage.setItem('ssc_firestore_quota_exhausted_until', until);
+              window.dispatchEvent(new CustomEvent('apex-firestore-quota-exhausted'));
+            } catch (err) {}
+            e.stopImmediatePropagation();
+            e.preventDefault();
+          }
+        }, true);
+      })();
+      // Restore saved Eye Comfort / Quiet Dark mode before first paint to prevent bright flash
+      (function() {
+        try {
+          var mode = localStorage.getItem('flowtime_display_mode') || (localStorage.getItem('flowtime_theme') === 'dark' ? 'quiet-dark' : 'light');
+          var root = document.documentElement;
+          root.classList.remove('dark', 'quiet-dark', 'eye-comfort');
+          if (mode === 'quiet-dark') {
+            root.classList.add('dark', 'quiet-dark');
+          } else if (mode === 'eye-comfort') {
+            root.classList.add('eye-comfort');
+          }
+        } catch (e) {}
+      })();
+    </script>
+
+    <!-- PWA & Mobile Web App Meta Tags -->
+    <meta name="application-name" content="Apex Surge" />
+    <meta name="apple-mobile-web-app-title" content="Apex Surge" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="msapplication-TileColor" content="#ffffff" />
+    <meta name="msapplication-tap-highlight" content="no" />
+
+    <!-- Theme Color (supports both dark & light mobile system bars — zero violet bleed) -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#090d16" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" />
+
+    <!-- Icons & Favicons -->
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="512x512" href="/pwa-512x512.png" />
+    <link rel="shortcut icon" href="/pwa-192x192.png" />
+
+    <!-- Web App Manifest is injected cleanly by vite-plugin-pwa -->
+
+    <!-- Open Graph Metadata -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Apex Surge" />
+    <meta property="og:description" content="Apex Surge - Comprehensive SSC Exam Preparation, Focus Timer, Mock Tests & PWA Offline Companion" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+  </head>
+  <body class="bg-background text-foreground antialiased">
+    <div id="root">
+      <div id="apex-initial-loader" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#ffffff;color:#0f172a;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center">
+        <style>
+          @keyframes apexBar { 0% { transform: translateX(-100%); } 50% { transform: translateX(30%); } 100% { transform: translateX(100%); } }
+          .apex-brand-logo { width: 52px; height: 52px; border-radius: 14px; background: #0f172a; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 24px; color: #ffffff; margin-bottom: 14px; }
+          .apex-loader-track { width: 140px; height: 3px; background: #e2e8f0; border-radius: 999px; overflow: hidden; position: relative; margin-top: 14px; }
+          .apex-loader-fill { width: 50%; height: 100%; background: #0f172a; border-radius: 999px; animation: apexBar 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+        </style>
+        <div class="apex-brand-logo">A</div>
+        <div style="font-weight:700;font-size:18px;letter-spacing:-0.02em;color:#0f172a">Apex Surge</div>
+        <div style="font-size:12px;color:#64748b;margin-top:4px">SSC CGL Study Platform</div>
+        <div class="apex-loader-track">
+          <div class="apex-loader-fill"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

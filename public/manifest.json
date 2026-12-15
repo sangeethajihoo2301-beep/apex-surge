@@ -1,0 +1,79 @@
+{
+  "id": "/",
+  "name": "Apex Surge",
+  "short_name": "Apex Surge",
+  "description": "Comprehensive SSC Exam Preparation, Focus Timer, Mock Tests & Performance Analytics",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "window-controls-overlay"],
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "categories": ["education", "productivity"],
+  "dir": "ltr",
+  "lang": "en-US",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Mock Test Center",
+      "short_name": "Mocks",
+      "description": "Attempt full and sectional SSC mock tests",
+      "url": "/mocks",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Syllabus & Subjects",
+      "short_name": "Subjects",
+      "description": "Track syllabus progress across all subjects",
+      "url": "/subjects",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Daily Goals",
+      "short_name": "Goals",
+      "description": "View and manage today's study targets",
+      "url": "/goals",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Performance Analytics",
+      "short_name": "Stats",
+      "description": "Analyze your study speed, accuracy and trends",
+      "url": "/stats",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
+    }
+  ]
+}
