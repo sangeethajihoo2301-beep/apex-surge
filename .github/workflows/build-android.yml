@@ -41,7 +41,7 @@ jobs:
         env:
           VITE_UPDATE_MANIFEST_URL: "https://github.com/${{ github.repository }}/releases/download/latest/latest.json"
         run: |
-          npm ci
+          npm install --no-audit --no-fund
           npm run build
 
       - name: Package dist.zip & generate latest.json OTA manifest
