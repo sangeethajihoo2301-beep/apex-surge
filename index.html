@@ -143,14 +143,14 @@
     <meta name="theme-color" content="#ffffff" />
 
     <!-- Icons & Favicons -->
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="apple-touch-icon" sizes="192x192" href="/pwa-192x192.png" />
-    <link rel="apple-touch-icon" sizes="512x512" href="/pwa-512x512.png" />
-    <link rel="shortcut icon" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="./pwa-512x512.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="./pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="512x512" href="./pwa-512x512.png" />
+    <link rel="shortcut icon" href="./pwa-192x192.png" />
 
     <!-- Web App Manifest is injected cleanly by vite-plugin-pwa -->
 
@@ -158,7 +158,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Apex Surge" />
     <meta property="og:description" content="Apex Surge - Comprehensive SSC Exam Preparation, Focus Timer, Mock Tests & PWA Offline Companion" />
-    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta property="og:image" content="./pwa-512x512.png" />
   </head>
   <body class="bg-background text-foreground antialiased">
     <div id="apex-initial-loader" style="position:fixed;inset:0;z-index:99999;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#ffffff;color:#0f172a;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;transition:opacity 140ms ease">
@@ -182,6 +182,63 @@
     <script>
       (function() {
         var dismissed = false;
+        var bootErrorMsg = '';
+        window.addEventListener('error', function(e) {
+          var m = (e && (e.message || (e.target && e.target.src ? 'Failed to load script: ' + e.target.src : ''))) || '';
+          if (m && m.indexOf('WebSocket') === -1 && m.indexOf('resource-exhausted') === -1 && m.indexOf('Quota limit') === -1) {
+            bootErrorMsg = bootErrorMsg || m;
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function(e) {
+          var r = e && e.reason;
+          var m = (r && (r.message || String(r))) || '';
+          if (m && m.indexOf('WebSocket') === -1 && m.indexOf('resource-exhausted') === -1 && m.indexOf('AbortError') === -1) {
+            bootErrorMsg = bootErrorMsg || m;
+          }
+        }, true);
+
+        function showPreMountFallback(errText) {
+          if (document.getElementById('apex-crash-recovery-overlay')) return;
+          var overlay = document.createElement('div');
+          overlay.id = 'apex-crash-recovery-overlay';
+          overlay.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#ffffff;color:#0f172a;font-family:system-ui,-apple-system,sans-serif');
+          var card = document.createElement('div');
+          card.setAttribute('style', 'width:100%;max-width:420px;border:1px solid #e2e8f0;border-radius:16px;padding:24px;background:#f8fafc;text-align:center');
+          var h = document.createElement('h2');
+          h.textContent = 'Apex Surge Recovery';
+          h.setAttribute('style', 'margin:0 0 8px 0;font-size:18px;font-weight:700');
+          var p = document.createElement('p');
+          p.textContent = 'The app bundle could not start cleanly. Tap below to clear cache and reload.';
+          p.setAttribute('style', 'margin:0 0 14px 0;font-size:13px;color:#475569;line-height:1.5');
+          var box = document.createElement('div');
+          box.textContent = errText || 'App bundle did not mount within 2.5 seconds.';
+          box.setAttribute('style', 'text-align:left;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:16px;font-family:monospace;font-size:12px;color:#b91c1c;word-break:break-word');
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Clear Cache & Reload';
+          btn.setAttribute('style', 'padding:10px 16px;border-radius:10px;border:none;background:#7c3aed;color:#ffffff;font-weight:600;font-size:13px;cursor:pointer');
+          btn.onclick = function() {
+            btn.textContent = 'Clearing...';
+            try {
+              if ('caches' in window) {
+                caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }).catch(function() {});
+              }
+              if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.getRegistrations().then(function(rs) { rs.forEach(function(r) { r.unregister(); }); }).catch(function() {});
+              }
+              sessionStorage.removeItem('ssc_route');
+              localStorage.removeItem('apex_ota_pending_bundle_v1');
+            } catch (err) {}
+            setTimeout(function() { window.location.reload(); }, 150);
+          };
+          card.appendChild(h);
+          card.appendChild(p);
+          card.appendChild(box);
+          card.appendChild(btn);
+          overlay.appendChild(card);
+          document.body.appendChild(overlay);
+        }
+
         function hideInitialLoader() {
           if (dismissed) return;
           dismissed = true;
@@ -198,6 +255,15 @@
         window.__APEX_HIDE_INITIAL_LOADER__ = hideInitialLoader;
         // Strict 2-second safety fallback timer so the startup loader can never block the UI
         setTimeout(hideInitialLoader, 2000);
+        // Blank-screen watchdog: if React still hasn't rendered anything after 2.5s, show recovery card
+        setTimeout(function() {
+          var rootEl = document.getElementById('root');
+          var hasContent = rootEl && rootEl.firstElementChild;
+          if (!hasContent && !window.__APEX_APP_MOUNTED__) {
+            hideInitialLoader();
+            showPreMountFallback(bootErrorMsg);
+          }
+        }, 2500);
       })();
     </script>
     <div id="root"></div>

@@ -160,21 +160,40 @@ function Stats() {
     };
   }, [refresh]);
 
-  const allSessions = useMemo(
-    () => getUnifiedStudyRecords({ activeTimer }),
-    [tick, activeTimer]
-  );
+  const allSessions = useMemo(() => {
+    try {
+      const res = getUnifiedStudyRecords({ activeTimer });
+      return Array.isArray(res) ? res : [];
+    } catch {
+      return [];
+    }
+  }, [tick, activeTimer]);
 
-  const allSubjects = useMemo(() => getStatsSubjects(allSessions), [allSessions, tick]);
-
-  const productiveDays = useMemo(() => {
-    return get3HrFocusDays();
+  const allSubjects = useMemo(() => {
+    try {
+      const res = getStatsSubjects(allSessions);
+      return Array.isArray(res) ? res : [];
+    } catch {
+      return [];
+    }
   }, [allSessions, tick]);
 
-  const secondsByDate = useMemo(
-    () => getStudySecondsByDate({ activeTimer }),
-    [tick, activeTimer]
-  );
+  const productiveDays = useMemo(() => {
+    try {
+      return get3HrFocusDays() || [];
+    } catch {
+      return [];
+    }
+  }, [allSessions, tick]);
+
+  const secondsByDate = useMemo(() => {
+    try {
+      const res = getStudySecondsByDate({ activeTimer });
+      return res instanceof Map ? res : new Map();
+    } catch {
+      return new Map();
+    }
+  }, [tick, activeTimer]);
 
   const { weekData, weekRangeLabel, isCurrentWeek } = useMemo(() => {
     const now = new Date();
@@ -243,40 +262,46 @@ function Stats() {
 
   const subjectStats = useMemo(() => {
     const times = {};
-    for (const s of allSessions) {
-      const matched = matchSessionSubject(s, allSubjects);
-      if (matched) {
-        times[matched.id] = (times[matched.id] || 0) + (Number(s.duration_seconds) || 0);
+    for (const s of allSessions || []) {
+      if (!s) continue;
+      const matched = matchSessionSubject(s, allSubjects || []);
+      if (matched?.id) {
+        times[matched.id] = (times[matched.id] || 0) + (Number(s?.duration_seconds) || 0);
       }
     }
 
     // Always include core subjects (Reasoning, GS, Maths, English, Full Mock) and any custom subjects with > 0 seconds
-    return allSubjects
+    return (allSubjects || [])
+      .filter((sub) => Boolean(sub?.id))
       .map((sub) => ({
         id: sub.id,
-        name: sub.short || sub.name || "Subject",
-        fullName: sub.name || sub.short || "Subject",
-        color: sub.color || "violet",
+        name: sub?.short || sub?.name || "Subject",
+        fullName: sub?.name || sub?.short || "Subject",
+        color: sub?.color || "violet",
         seconds: times[sub.id] || 0,
-        custom: sub.custom
+        custom: Boolean(sub?.custom),
       }))
       .filter((s) => isCoreSubject(s) || s.seconds > 0)
       .sort((a, b) => b.seconds - a.seconds); // Sort by most tracked time
   }, [allSessions, allSubjects]);
 
   const maxSubjectSeconds = useMemo(() => {
-    const max = Math.max(0, ...subjectStats.map((s) => s.seconds));
+    const max = Math.max(0, ...subjectStats.map((s) => s?.seconds || 0));
     return max > 0 ? max : 1;
   }, [subjectStats]);
 
   // Exact same canonical function + arguments as Dashboard.jsx FOCUS card
-  const daySummary = useMemo(
-    () =>
-      getUnifiedDayFocusSummary(dayKey, {
-        activeTimer: dayKey === todayKey ? activeTimer : null,
-      }),
-    [dayKey, todayKey, tick, activeTimer]
-  );
+  const daySummary = useMemo(() => {
+    try {
+      return (
+        getUnifiedDayFocusSummary(dayKey, {
+          activeTimer: dayKey === todayKey ? activeTimer : null,
+        }) || { totalSeconds: 0, sessionCount: 0, subjectSeconds: {}, bySubject: [], sessions: [] }
+      );
+    } catch {
+      return { totalSeconds: 0, sessionCount: 0, subjectSeconds: {}, bySubject: [], sessions: [] };
+    }
+  }, [dayKey, todayKey, tick, activeTimer]);
 
   const dayBySubject = daySummary.bySubject;
   const dayStudySeconds = daySummary.totalSeconds;

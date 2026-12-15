@@ -4,7 +4,7 @@ import { VitePWA } from "vite-plugin-pwa";
 import path from "path";
 import fs from "fs";
 
-const APP_BASE = process.env.VITE_BASE || "/";
+const APP_BASE = process.env.VITE_BASE || "./";
 
 /**
  * Emits dist/offline-chunks.json listing all heavy lazy JS chunks (the 4 SSC question banks,
@@ -203,7 +203,7 @@ export default defineConfig({
         skipWaiting: true,
         // Match /?source=pwa, /?tab=..., /goals?..., etc. to the precached /index.html offline!
         ignoreURLParametersMatching: [/.*/],
-        navigateFallback: "/index.html",
+        navigateFallback: "index.html",
         navigateFallbackDenylist: [
           /^\/api\//,
           /^\/src\//,

@@ -77,17 +77,27 @@ export default function Dashboard() {
   );
 
   // Single Source of Truth: exact same canonical aggregator as Stats.jsx (This Week + Day Breakdown)
-  const todayFocusSummary = useMemo(
-    () => getUnifiedDayFocusSummary(todayKey, { activeTimer }),
-    [todayKey, tick, activeTimer]
-  );
+  const todayFocusSummary = useMemo(() => {
+    try {
+      const res = getUnifiedDayFocusSummary(todayKey, { activeTimer });
+      return res && typeof res === "object"
+        ? {
+            totalSeconds: Number(res.totalSeconds) || 0,
+            sessionCount: Number(res.sessionCount) || 0,
+            subjectSeconds: res.subjectSeconds && typeof res.subjectSeconds === "object" ? res.subjectSeconds : {},
+          }
+        : { totalSeconds: 0, sessionCount: 0, subjectSeconds: {} };
+    } catch {
+      return { totalSeconds: 0, sessionCount: 0, subjectSeconds: {} };
+    }
+  }, [todayKey, tick, activeTimer]);
 
   const activitySnap = useMemo(
     () => computeDashboardActivitySnapshot(todayKey),
     [todayKey, tick]
   );
 
-  const progress = activitySnap.progress;
+  const progress = activitySnap?.progress || {};
 
   useEffect(() => {
     ensureDefaults();
@@ -175,8 +185,8 @@ export default function Dashboard() {
     {
       key: "focus",
       label: "Focus",
-      value: formatStudyDuration(todayFocusSummary.totalSeconds),
-      sub: todayFocusSummary.sessionCount
+      value: formatStudyDuration(todayFocusSummary?.totalSeconds || 0),
+      sub: (todayFocusSummary?.sessionCount || 0) > 0
         ? `${todayFocusSummary.sessionCount} session${todayFocusSummary.sessionCount > 1 ? "s" : ""}`
         : "\u00A0",
       icon: Timer,
@@ -185,38 +195,60 @@ export default function Dashboard() {
     {
       key: "tasks",
       label: "Tasks",
-      value: activitySnap.completedTasks,
-      sub: `${activitySnap.sCount}S · ${activitySnap.rCount}R · ${activitySnap.qCount}Q`,
+      value: activitySnap?.completedTasks ?? 0,
+      sub: `${activitySnap?.sCount ?? 0}S · ${activitySnap?.rCount ?? 0}R · ${activitySnap?.qCount ?? 0}Q`,
       icon: CheckCircle2,
       color: "text-emerald-500",
     },
     {
       key: "fullmock",
       label: "Full Mock",
-      value: activitySnap.fullMocksTotal,
-      sub: activitySnap.fullMocksToday ? `${activitySnap.fullMocksToday} today` : "\u00A0",
+      value: activitySnap?.fullMocksTotal ?? 0,
+      sub: (activitySnap?.fullMocksToday || 0) > 0 ? `${activitySnap.fullMocksToday} today` : "\u00A0",
       icon: Target,
       color: "text-primary",
     },
   ];
 
   const subjectCards = useMemo(() => {
-    const subSecMap = todayFocusSummary?.subjectSeconds || {};
-    return getSubjects().map((sub) => {
-      const c = getColor(sub.color);
-      const cov = coverageFor(sub.id, progress, "cgl");
-      const hasSyllabus = getSyllabus(sub.id).length > 0;
-      const todaySec = Number(subSecMap[sub.id]) || 0;
-      return { sub, c, cov, hasSyllabus, todaySec };
-    });
+    try {
+      const subSecMap = todayFocusSummary?.subjectSeconds || {};
+      const subjectsList = getSubjects();
+      return (Array.isArray(subjectsList) ? subjectsList : [])
+        .filter((sub) => Boolean(sub?.id))
+        .map((sub) => {
+          const c = getColor(sub?.color) || { dot: "bg-primary", solid: "bg-primary" };
+          const cov = coverageFor(sub.id, progress || {}, "cgl") || {
+            pct: 0,
+            covered: 0,
+            total: 0,
+            revised: 0,
+            mocked: 0,
+          };
+          const syl = getSyllabus(sub.id);
+          const hasSyllabus = Array.isArray(syl) && syl.length > 0;
+          const todaySec = Number(subSecMap?.[sub.id]) || 0;
+          return { sub, c, cov, hasSyllabus, todaySec };
+        });
+    } catch {
+      return [];
+    }
   }, [progress, todayFocusSummary]);
+
+  const dailyQuote = useMemo(() => {
+    try {
+      return getDailyQuote() || "Consistency beats intensity every single day.";
+    } catch {
+      return "Consistency beats intensity every single day.";
+    }
+  }, []);
 
   return (
     <PullToRefresh onRefresh={refresh}>
     <div className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
       {/* Daily motivation quote */}
       <div className="rounded-2xl border border-[#d4c8fb] dark:border-violet-500/35 bg-gradient-to-b from-[#e4dbff] via-[#efeaff] to-[#f8f6ff] dark:from-violet-950/85 dark:via-purple-950/60 dark:to-card px-4 py-3 shadow-[0_1px_2px_rgba(99,102,241,0.06)]">
-        <p className="text-[13.5px] sm:text-sm font-semibold text-[#111827] dark:text-foreground leading-snug">“{getDailyQuote()}”</p>
+        <p className="text-[13.5px] sm:text-sm font-semibold text-[#111827] dark:text-foreground leading-snug">“{dailyQuote}”</p>
       </div>
 
       {/* Summary cards — tappable */}

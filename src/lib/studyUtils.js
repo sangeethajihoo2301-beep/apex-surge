@@ -989,19 +989,22 @@ export function getSubjects() {
     colorsMap = typeof rawColors === "string" ? JSON.parse(rawColors) : (rawColors || {});
   } catch {}
 
-  const defaultsWithUpdates = SSC_SUBJECTS.map(sub => {
+  const safeRenamed = renamedMap && typeof renamedMap === "object" ? renamedMap : {};
+  const safeColors = colorsMap && typeof colorsMap === "object" ? colorsMap : {};
+  const defaultsWithUpdates = (Array.isArray(SSC_SUBJECTS) ? SSC_SUBJECTS : []).map((sub) => {
     let updated = { ...sub };
-    if (renamedMap[sub.id]) {
-      updated.name = renamedMap[sub.id].name;
-      updated.short = renamedMap[sub.id].short;
+    if (safeRenamed[sub.id]) {
+      updated.name = safeRenamed[sub.id]?.name || updated.name;
+      updated.short = safeRenamed[sub.id]?.short || updated.short;
     }
-    if (colorsMap[sub.id]) {
-      updated.color = colorsMap[sub.id];
+    if (safeColors[sub.id]) {
+      updated.color = safeColors[sub.id];
     }
     return updated;
   });
 
-  _cachedSubjects = [...defaultsWithUpdates, ...getCustomSubjects()];
+  const customList = getCustomSubjects();
+  _cachedSubjects = [...defaultsWithUpdates, ...(Array.isArray(customList) ? customList : [])];
   return _cachedSubjects;
 }
 
@@ -1684,32 +1687,35 @@ export function getDailyQuote() {
 
 /** Coverage of a subject based on ticked "covered" checkboxes, revisions, and quizzes. */
 export function coverageFor(subjectId, progress, examOverride = null) {
+  const safeProgress = progress && typeof progress === "object" ? progress : {};
   const syl = getSyllabus(subjectId, examOverride);
+  const safeSyl = Array.isArray(syl) ? syl : [];
   let total = 0, covered = 0, half = 0, revised = 0, mocked = 0;
   let topicScoreSum = 0;
 
-  for (const h of syl) {
-    for (let i = 0; i < h.topics.length; i++) {
+  for (const h of safeSyl) {
+    const topics = Array.isArray(h?.topics) ? h.topics : [];
+    for (let i = 0; i < topics.length; i++) {
       total++;
-      const p = progress[syllabusTopicId(subjectId, h, i)] || {};
+      const p = safeProgress[syllabusTopicId(subjectId, h, i)] || {};
 
       let covVal = 0;
-      if (p.covered === true) {
+      if (p?.covered === true) {
         covered++;
         covVal = 0.5;
-      } else if (p.covered === "half") {
+      } else if (p?.covered === "half") {
         half++;
         covVal = 0.25;
       }
 
       let revVal = 0;
-      if (p.revised) {
+      if (p?.revised) {
         revised++;
         revVal = 0.35;
       }
 
       let mockVal = 0;
-      if (p.mocked) {
+      if (p?.mocked) {
         mocked++;
         mockVal = 0.15;
       }
@@ -2805,23 +2811,26 @@ export function getStudySecondsByDate(sessionsOrOptions = null) {
  */
 export function getUnifiedDayFocusSummary(dateKey = getLocalDateKey(), options = {}) {
   const targetDate = getLocalDateKey(dateKey || new Date());
-  const uniqueDaySessions = getUnifiedStudyRecords({
+  const rawDaySessions = getUnifiedStudyRecords({
     targetDate,
     sessions: Array.isArray(options?.sessions) ? options.sessions : undefined,
     activeTimer: options?.activeTimer,
   });
+  const uniqueDaySessions = Array.isArray(rawDaySessions) ? rawDaySessions : [];
 
-  const allSubjects = Array.isArray(options?.subjects)
+  const rawSubjects = Array.isArray(options?.subjects)
     ? options.subjects
     : getStatsSubjects(uniqueDaySessions);
+  const allSubjects = Array.isArray(rawSubjects) ? rawSubjects : [];
 
   const times = {};
   let unmatchedSeconds = 0;
   for (let i = 0; i < uniqueDaySessions.length; i++) {
     const s = uniqueDaySessions[i];
-    const dur = Number(s.duration_seconds) || 0;
+    if (!s) continue;
+    const dur = Number(s?.duration_seconds) || 0;
     const matched = matchSessionSubject(s, allSubjects);
-    if (matched) {
+    if (matched?.id) {
       times[matched.id] = (times[matched.id] || 0) + dur;
     } else {
       unmatchedSeconds += dur;

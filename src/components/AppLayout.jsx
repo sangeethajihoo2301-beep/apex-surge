@@ -269,7 +269,10 @@ export function AppLayout() {
     if (!isAuthenticated) return;
     try {
       const saved = sessionStorage.getItem("ssc_route");
-      if (saved && saved !== "/" && saved !== location.pathname) {
+      const isValidSavedRoute =
+        saved &&
+        (navPaths.includes(saved) || saved.startsWith("/syllabus/"));
+      if (isValidSavedRoute && saved !== "/" && saved !== location.pathname) {
         navigate(saved, { replace: true });
       }
     } catch {}

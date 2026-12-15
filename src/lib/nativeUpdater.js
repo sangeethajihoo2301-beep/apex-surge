@@ -8,9 +8,32 @@ const OTA_LAST_CHECK_AT_KEY = "apex_ota_last_check_at_v1";
 const OTA_PENDING_BUNDLE_KEY = "apex_ota_pending_bundle_v1";
 
 let _initialized = false;
+let _appReadyNotified = false;
 let _appStateListenerHandle = null;
 let _pendingBundle = null;
 let _checkInFlight = null;
+let _isAppActive = true;
+
+/**
+ * Safely confirm app readiness with @capgo/capacitor-updater immediately on native startup.
+ * Idempotent and wrapped in try/catch so it can never throw or block rendering.
+ */
+export function notifyNativeAppReady() {
+  if (!isNativeRuntime() || _appReadyNotified) {
+    return;
+  }
+  _appReadyNotified = true;
+  try {
+    const res = CapacitorUpdater.notifyAppReady();
+    if (res && typeof res.catch === "function") {
+      res.catch((err) => {
+        console.warn("[NativeUpdater] notifyAppReady notice:", err);
+      });
+    }
+  } catch (err) {
+    console.warn("[NativeUpdater] notifyAppReady sync notice:", err);
+  }
+}
 
 /**
  * Returns true strictly when running inside a native Capacitor Android/iOS shell.
@@ -133,9 +156,14 @@ export async function getInstalledAppVersion() {
 /**
  * Apply a previously downloaded OTA bundle via CapacitorUpdater.set({ id }).
  */
-export async function applyPendingAppUpdate(bundleOverride = null) {
+export async function applyPendingAppUpdate(bundleOverride = null, { allowForeground = false } = {}) {
   if (!isNativeRuntime()) {
     return { applied: false, reason: "web" };
+  }
+
+  // Never swap WebView bundles mid-render while the app is active unless explicitly triggered by user
+  if (_isAppActive && !allowForeground) {
+    return { applied: false, reason: "deferred_until_background" };
   }
 
   const target = bundleOverride || _pendingBundle || readStoredPendingBundle();
@@ -317,14 +345,8 @@ export function initNativeAutoUpdater() {
     return () => {};
   }
 
-  // CRITICAL: Always confirm app boot immediately so CapacitorUpdater never triggers rollback
-  try {
-    CapacitorUpdater.notifyAppReady().catch((err) => {
-      console.warn("[NativeUpdater] notifyAppReady notice:", err);
-    });
-  } catch (err) {
-    console.warn("[NativeUpdater] notifyAppReady sync notice:", err);
-  }
+  // CRITICAL: Always confirm app boot inside try/catch so CapacitorUpdater never triggers rollback
+  notifyNativeAppReady();
 
   if (_initialized) {
     return () => {};
@@ -334,13 +356,14 @@ export function initNativeAutoUpdater() {
   // Hydrate any pending bundle saved before reload
   _pendingBundle = readStoredPendingBundle();
 
-  // Apply downloaded bundle seamlessly when the user pauses / backgrounds the app
+  // Apply downloaded bundle strictly when the app goes to background (isActive: false) — never mid-render
   try {
     CapacitorApp.addListener("appStateChange", async ({ isActive }) => {
+      _isAppActive = Boolean(isActive);
       if (!isActive) {
         const pending = getPendingUpdateInfo();
         if (pending && pending.id) {
-          await applyPendingAppUpdate(pending);
+          await applyPendingAppUpdate(pending, { allowForeground: false });
         }
       } else if (typeof navigator !== "undefined" && navigator.onLine !== false) {
         // Silently check when returning to foreground

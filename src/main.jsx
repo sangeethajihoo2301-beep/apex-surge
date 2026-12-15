@@ -1,7 +1,9 @@
-import { createRoot } from 'react-dom/client'
-import { Capacitor } from '@capacitor/core'
-import App from '@/App.jsx'
-import '@/index.css'
+import { createRoot } from 'react-dom/client';
+import { Capacitor } from '@capacitor/core';
+import App from '@/App.jsx';
+import { ErrorBoundary, clearAppCacheAndReload } from '@/components/ErrorBoundary';
+import { notifyNativeAppReady } from '@/lib/nativeUpdater';
+import '@/index.css';
 
 const IS_NATIVE_CAPACITOR = (() => {
   try {
@@ -11,8 +13,145 @@ const IS_NATIVE_CAPACITOR = (() => {
   }
 })();
 
-// Prevent Vite dynamic chunk preload errors from crashing the app when offline
+// CRITICAL: Immediately notify @capgo/capacitor-updater on native startup inside try/catch
+// so healthy builds never roll back. Never calls CapacitorUpdater.set() during render.
+if (IS_NATIVE_CAPACITOR) {
+  notifyNativeAppReady();
+}
+
+function isBenignRuntimeMessage(msg) {
+  const s = String(msg || '');
+  return (
+    !s ||
+    s.includes('WebSocket') ||
+    s.includes('closed without opened') ||
+    s.includes('resource-exhausted') ||
+    s.includes('Quota limit exceeded') ||
+    s.includes('ResizeObserver loop') ||
+    s.includes('AbortError') ||
+    s.includes('signal is aborted') ||
+    s.includes('The operation was aborted') ||
+    s.includes('Non-Error promise rejection')
+  );
+}
+
+function renderGlobalCrashRecoveryCard(errorLike) {
+  if (typeof document === 'undefined') return;
+  try {
+    if (typeof window !== 'undefined' && typeof window.__APEX_HIDE_INITIAL_LOADER__ === 'function') {
+      window.__APEX_HIDE_INITIAL_LOADER__();
+    }
+    const existing = document.getElementById('apex-crash-recovery-overlay');
+    if (existing) return;
+
+    const message =
+      (errorLike && typeof errorLike === 'object' && errorLike.message) ||
+      (typeof errorLike === 'string' ? errorLike : String(errorLike || 'Unexpected runtime error'));
+
+    const overlay = document.createElement('div');
+    overlay.id = 'apex-crash-recovery-overlay';
+    overlay.setAttribute(
+      'style',
+      'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#ffffff;color:#0f172a;font-family:system-ui,-apple-system,sans-serif'
+    );
+
+    const card = document.createElement('div');
+    card.setAttribute(
+      'style',
+      'width:100%;max-width:420px;border:1px solid #e2e8f0;border-radius:16px;padding:24px;background:#f8fafc;box-shadow:0 10px 30px rgba(15,23,42,0.08);text-align:center'
+    );
+
+    const title = document.createElement('h2');
+    title.textContent = 'Apex Surge Recovery';
+    title.setAttribute('style', 'margin:0 0 8px 0;font-size:18px;font-weight:700;color:#0f172a');
+
+    const desc = document.createElement('p');
+    desc.textContent = 'An unexpected error prevented the screen from rendering. Your study data is preserved locally.';
+    desc.setAttribute('style', 'margin:0 0 14px 0;font-size:13px;line-height:1.5;color:#475569');
+
+    const errBox = document.createElement('div');
+    errBox.setAttribute(
+      'style',
+      'text-align:left;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#b91c1c;word-break:break-word;max-height:140px;overflow:auto'
+    );
+    errBox.textContent = message;
+
+    const btnRow = document.createElement('div');
+    btnRow.setAttribute('style', 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap');
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.textContent = 'Clear Cache & Reload';
+    clearBtn.setAttribute(
+      'style',
+      'padding:10px 16px;border-radius:10px;border:none;background:#7c3aed;color:#ffffff;font-weight:600;font-size:13px;cursor:pointer'
+    );
+    clearBtn.onclick = () => {
+      clearBtn.textContent = 'Clearing...';
+      clearBtn.disabled = true;
+      clearAppCacheAndReload();
+    };
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.textContent = 'Reload';
+    dismissBtn.setAttribute(
+      'style',
+      'padding:10px 16px;border-radius:10px;border:1px solid #cbd5e1;background:#ffffff;color:#0f172a;font-weight:600;font-size:13px;cursor:pointer'
+    );
+    dismissBtn.onclick = () => {
+      window.location.reload();
+    };
+
+    btnRow.appendChild(clearBtn);
+    btnRow.appendChild(dismissBtn);
+    card.appendChild(title);
+    card.appendChild(desc);
+    card.appendChild(errBox);
+    card.appendChild(btnRow);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+  } catch {}
+}
+
+// Global crash recovery for uncaught runtime errors and unhandled promise rejections
 if (typeof window !== 'undefined') {
+  window.__APEX_RENDER_CRASH_CARD__ = renderGlobalCrashRecoveryCard;
+
+  const prevOnError = window.onerror;
+  window.onerror = function (message, source, lineno, colno, error) {
+    const text = error?.message || String(message || '');
+    if (!isBenignRuntimeMessage(text)) {
+      const rootEl = document.getElementById('root');
+      const rootIsBlank = !rootEl || !rootEl.firstElementChild;
+      if (rootIsBlank || !window.__APEX_APP_MOUNTED__) {
+        renderGlobalCrashRecoveryCard(error || text);
+      }
+    }
+    if (typeof prevOnError === 'function') {
+      return prevOnError.call(this, message, source, lineno, colno, error);
+    }
+    return false;
+  };
+
+  const prevOnRejection = window.onunhandledrejection;
+  window.onunhandledrejection = function (event) {
+    const reason = event?.reason;
+    const text = reason?.message || String(reason || '');
+    if (!isBenignRuntimeMessage(text)) {
+      const rootEl = document.getElementById('root');
+      const rootIsBlank = !rootEl || !rootEl.firstElementChild;
+      if (rootIsBlank || !window.__APEX_APP_MOUNTED__) {
+        renderGlobalCrashRecoveryCard(reason || text);
+      }
+    }
+    if (typeof prevOnRejection === 'function') {
+      return prevOnRejection.call(this, event);
+    }
+    return undefined;
+  };
+
+  // Prevent Vite dynamic chunk preload errors from crashing the app when offline
   window.addEventListener('vite:preloadError', (event) => {
     event.preventDefault();
     console.debug('[Vite] Suppressed preloadError while offline or switching networks');
@@ -41,8 +180,6 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !IS_NATIVE_
       try {
         const swUrl = import.meta.env.DEV ? '/dev-sw.js?dev-sw' : '/sw.js';
 
-        // Eliminate any competing Service Workers (such as a standalone /firebase-messaging-sw.js
-        // registered on /firebase-cloud-messaging-push-scope) so ONLY ONE unified SW handles push & clicks.
         try {
           const existingRegs = await navigator.serviceWorker.getRegistrations();
           const rootScope = new URL('/', window.location.origin).href;
@@ -67,7 +204,6 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !IS_NATIVE_
           updateViaCache: 'none',
         });
 
-        // Immediately promote any waiting worker so updated offline shell activates fast
         if (reg.waiting) {
           try {
             reg.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -87,7 +223,6 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !IS_NATIVE_
           }
         });
 
-        // Gently check for SW updates & register Periodic/One-Shot Background Sync after initial paint
         setTimeout(async () => {
           try {
             if (navigator.onLine !== false) {
@@ -126,20 +261,16 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !IS_NATIVE_
     navigator.serviceWorker.ready.then(triggerSwWarmup).catch(() => {});
   });
 
-  // Also re-warm offline banks when coming back online after an offline session
   window.addEventListener('online', () => {
     navigator.serviceWorker.ready.then(triggerSwWarmup).catch(() => {});
   });
 
-  // Register immediately after first frame so cold boot isn't blocked but SW installs right away
   if (document.readyState !== 'loading') {
     setTimeout(registerSW, 20);
   } else {
     document.addEventListener('DOMContentLoaded', () => setTimeout(registerSW, 20), { once: true });
   }
 } else if (typeof window !== 'undefined' && 'serviceWorker' in navigator && IS_NATIVE_CAPACITOR) {
-  // Native Capacitor serves assets directly from local storage — never register a SW,
-  // and silently unregister any stale SW left over from an earlier build after first paint.
   setTimeout(() => {
     try {
       navigator.serviceWorker.getRegistrations().then((regs) => {
@@ -164,15 +295,27 @@ if (typeof window !== 'undefined') {
   });
 }
 
-createRoot(document.getElementById('root')).render(
-  <App />
-);
-
-// Immediately dismiss the static startup loader as soon as React commits the first frame
-if (typeof window !== 'undefined' && typeof window.__APEX_HIDE_INITIAL_LOADER__ === 'function') {
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => window.__APEX_HIDE_INITIAL_LOADER__?.());
-  } else {
-    setTimeout(() => window.__APEX_HIDE_INITIAL_LOADER__?.(), 0);
+try {
+  const rootEl = document.getElementById('root');
+  if (!rootEl) {
+    throw new Error('Root element #root not found in document.');
   }
+  createRoot(rootEl).render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  );
+  if (typeof window !== 'undefined') {
+    window.__APEX_APP_MOUNTED__ = true;
+    if (typeof window.__APEX_HIDE_INITIAL_LOADER__ === 'function') {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => window.__APEX_HIDE_INITIAL_LOADER__?.());
+      } else {
+        setTimeout(() => window.__APEX_HIDE_INITIAL_LOADER__?.(), 0);
+      }
+    }
+  }
+} catch (mountErr) {
+  console.error('[Apex Surge] Fatal mount error:', mountErr);
+  renderGlobalCrashRecoveryCard(mountErr);
 }

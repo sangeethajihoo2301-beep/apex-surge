@@ -1184,16 +1184,28 @@ export const StorageManager = {
    * Synchronous item getter backed by in-memory cache & IndexedDB pre-load
    */
   getItem(key, fallback = null) {
+    const coerceWithFallback = (val) => {
+      if (val === undefined || val === null) return fallback;
+      if (Array.isArray(fallback) && !Array.isArray(val)) return fallback;
+      if (
+        fallback !== null &&
+        typeof fallback === "object" &&
+        !Array.isArray(fallback) &&
+        (typeof val !== "object" || Array.isArray(val))
+      ) {
+        return fallback;
+      }
+      return val;
+    };
     try {
       if (memoryCache.has(key)) {
-        const val = memoryCache.get(key);
-        return val !== undefined && val !== null ? val : fallback;
+        return coerceWithFallback(memoryCache.get(key));
       }
       if (typeof localStorage !== "undefined") {
         const raw = localStorage.getItem(key);
         if (raw !== null) {
           const parsed = safeParse(raw, fallback);
-          const scrubbed = sanitizeCollectionTombstones(key, parsed);
+          const scrubbed = coerceWithFallback(sanitizeCollectionTombstones(key, parsed));
           memoryCache.set(key, scrubbed);
           return scrubbed;
         }

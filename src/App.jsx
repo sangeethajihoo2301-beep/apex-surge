@@ -2,7 +2,7 @@ import { useEffect, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClientInstance } from "@/lib/query-client";
-import { BrowserRouter as Router, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/lib/AuthContext";
 import { ApiKeyProvider } from "@/lib/ApiKeyContext";
 import ScrollToTop from "./components/ScrollToTop";
@@ -16,7 +16,6 @@ import { Capacitor } from "@capacitor/core";
 import { initNativeAutoUpdater } from "@/lib/nativeUpdater";
 import { initNativeStudyAlarms } from "@/lib/nativeAlarms";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
-import PageNotFound from "./lib/PageNotFound";
 
 const IS_NATIVE_CAPACITOR = (() => {
   try {
@@ -25,6 +24,8 @@ const IS_NATIVE_CAPACITOR = (() => {
     return false;
   }
 })();
+
+const RouterComponent = IS_NATIVE_CAPACITOR ? HashRouter : BrowserRouter;
 
 const UserNameModal = lazyWithRetry(() => import("./components/UserNameModal").then((m) => ({ default: m.UserNameModal })));
 const Syllabus = lazyWithRetry(() => import("./pages/Syllabus"));
@@ -93,7 +94,7 @@ const AuthenticatedApp = () => {
           }
         />
       </Route>
-      <Route path="*" element={<PageNotFound />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 };
@@ -150,10 +151,10 @@ function App() {
       <AuthProvider>
         <ApiKeyProvider>
           <QueryClientProvider client={queryClientInstance}>
-            <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <RouterComponent future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <ScrollToTop />
               <AuthenticatedApp />
-            </Router>
+            </RouterComponent>
             <Toaster />
           </QueryClientProvider>
         </ApiKeyProvider>

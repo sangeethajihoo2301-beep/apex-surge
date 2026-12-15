@@ -28,9 +28,9 @@ import { useTimer } from "@/lib/TimerContext";
 import { toast } from "@/components/ui/use-toast";
 
 export default function Subjects() {
-  const [activeSubject, setActiveSubject] = useState(SSC_SUBJECTS[0].id);
+  const [activeSubject, setActiveSubject] = useState(SSC_SUBJECTS?.[0]?.id || "maths");
   const [tasks, setTasks] = useState([]);
-  const [, setProgress] = useState(() => getSyllabusProgress("cgl"));
+  const [, setProgress] = useState(() => getSyllabusProgress("cgl") || {});
   const [subjectTimes, setSubjectTimes] = useState({});
   const [newTitle, setNewTitle] = useState("");
   const [newType, setNewType] = useState("study");
@@ -45,31 +45,34 @@ export default function Subjects() {
   const [renameText, setRenameText] = useState("");
   const [renameColor, setRenameColor] = useState("violet");
   const longPressTimer = useRef(null);
-  const { activeTask } = useTimer();
+  const { activeTask = null } = useTimer() || {};
   const [topicContext, setTopicContext] = useState(null);
 
   const refresh = useCallback(() => {
-    setTasks(getTodayTasks());
-    setProgress(getSyllabusProgress("cgl"));
-    const sessions = getSessions();
-    const allSubjectsList = getSubjects();
+    const rawTasks = getTodayTasks();
+    setTasks(Array.isArray(rawTasks) ? rawTasks : []);
+    setProgress(getSyllabusProgress("cgl") || {});
+    const rawSessions = getSessions();
+    const sessions = Array.isArray(rawSessions) ? rawSessions : [];
+    const rawSubjects = getSubjects();
+    const allSubjectsList = Array.isArray(rawSubjects) ? rawSubjects : [];
     const times = {};
     for (const s of sessions) {
       if (!s || s.session_type === "break") continue;
-      const sSubId = String(s.subject_id || "").toLowerCase();
-      const sSubName = String(s.subject_name || s.subjectName || "").toLowerCase();
-      let matched = allSubjectsList.find((sub) => String(sub.id).toLowerCase() === sSubId);
+      const sSubId = String(s?.subject_id || "").toLowerCase();
+      const sSubName = String(s?.subject_name || s?.subjectName || "").toLowerCase();
+      let matched = allSubjectsList.find((sub) => String(sub?.id || "").toLowerCase() === sSubId);
       if (!matched) {
         matched = allSubjectsList.find((sub) => {
-          const subNameLower = String(sub.name || "").toLowerCase();
-          const subShortLower = String(sub.short || "").toLowerCase();
+          const subNameLower = String(sub?.name || "").toLowerCase();
+          const subShortLower = String(sub?.short || "").toLowerCase();
           return (subNameLower && sSubName === subNameLower) || (subShortLower && sSubName === subShortLower) || (subNameLower && sSubId === subNameLower);
         });
       }
-      if (matched) {
-        times[matched.id] = (times[matched.id] || 0) + (Number(s.duration_seconds) || 0);
-      } else if (s.subject_id) {
-        times[s.subject_id] = (times[s.subject_id] || 0) + (Number(s.duration_seconds) || 0);
+      if (matched?.id) {
+        times[matched.id] = (times[matched.id] || 0) + (Number(s?.duration_seconds) || 0);
+      } else if (s?.subject_id) {
+        times[s.subject_id] = (times[s.subject_id] || 0) + (Number(s?.duration_seconds) || 0);
       }
     }
     setSubjectTimes(times);
@@ -159,16 +162,19 @@ export default function Subjects() {
     if (!activeTask) refresh();
   }, [activeTask, refresh]);
 
-  const allSubjects = getSubjects();
-  const subject = allSubjects.find((s) => s.id === activeSubject) || allSubjects[0];
+  const rawAllSubjects = getSubjects();
+  const allSubjects = Array.isArray(rawAllSubjects) ? rawAllSubjects : [];
+  const subject =
+    allSubjects.find((s) => s?.id === activeSubject) ||
+    allSubjects[0] || { id: activeSubject || "maths", name: "Subject", short: "Subject", color: "violet" };
   const subjectTasks = useMemo(
     () =>
-      tasks
-        .filter((t) => t.subject_id === activeSubject)
+      (Array.isArray(tasks) ? tasks : [])
+        .filter((t) => t?.subject_id === activeSubject)
         .sort((a, b) => {
-          if (a.reminder_time && b.reminder_time) return a.reminder_time.localeCompare(b.reminder_time);
-          if (a.reminder_time) return -1;
-          if (b.reminder_time) return 1;
+          if (a?.reminder_time && b?.reminder_time) return String(a.reminder_time).localeCompare(String(b.reminder_time));
+          if (a?.reminder_time) return -1;
+          if (b?.reminder_time) return 1;
           return 0;
         }),
     [tasks, activeSubject]
