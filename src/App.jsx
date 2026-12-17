@@ -12,9 +12,8 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { initLocalReminderEngine } from "./utils/localReminderEngine";
 import { installRecheckFocusLifecycleListeners } from "./utils/recheckFocusTracker";
-import { isNativeCapacitorRuntime } from "@/lib/nativePlatform";
+import { isNativeCapacitorRuntime, isNativeAndroidRuntime } from "@/lib/nativePlatform";
 import { initNativeAutoUpdater } from "@/lib/nativeUpdater";
-import { initNativeStudyAlarms } from "@/lib/nativeAlarms";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 
 const UserNameModal = lazyWithRetry(() => import("./components/UserNameModal").then((m) => ({ default: m.UserNameModal })));
@@ -92,6 +91,7 @@ const AuthenticatedApp = () => {
 
 function App() {
   useEffect(() => {
+    let disposed = false;
     const cleanupRecheckTracker = installRecheckFocusLifecycleListeners();
     let cleanupNativeUpdater = null;
     let cleanupNativeAlarms = null;
@@ -110,16 +110,37 @@ function App() {
     // 2. Strictly defer native updater (notifyAppReady + GitHub latest.json check),
     // native exact alarms, and background reminder engine until 1500ms after first paint
     // so the Dashboard opens in <500ms even offline or on slow mobile data.
-    const deferredBootTimer = setTimeout(() => {
+    const deferredBootTimer = setTimeout(async () => {
+      if (disposed) return;
       if (typeof window !== "undefined") {
         window.__APEX_BOOT_DEFERRED_READY__ = true;
       }
       cleanupNativeUpdater = initNativeAutoUpdater();
-      cleanupNativeAlarms = initNativeStudyAlarms();
       cleanupReminderEngine = initLocalReminderEngine();
+
+      if (isNativeCapacitorRuntime()) {
+        try {
+          const {
+            initNativeStudyAlarms,
+            requestNativeAlarmPermissions,
+            scheduleAllNativeStudyAlarms,
+          } = await import("@/lib/nativeAlarms");
+          if (disposed) return;
+          cleanupNativeAlarms = initNativeStudyAlarms({ skipInitialSchedule: true });
+          if (isNativeAndroidRuntime()) {
+            await requestNativeAlarmPermissions().catch(() => {});
+            await scheduleAllNativeStudyAlarms({ force: true, requestPermission: true }).catch(() => {});
+          } else {
+            await scheduleAllNativeStudyAlarms({ requestPermission: true }).catch(() => {});
+          }
+        } catch (err) {
+          console.warn("Native alarms deferred init notice:", err);
+        }
+      }
     }, 1500);
 
     return () => {
+      disposed = true;
       clearTimeout(idbTimer);
       clearTimeout(deferredBootTimer);
       if (typeof cleanupNativeUpdater === "function") {

@@ -39,12 +39,10 @@ import {
   markTagShownInLocalCache,
   getFirebaseAuthContext,
 } from "../lib/notifications.js";
-import {
-  isNativeAlarmPlatform,
-  scheduleAllNativeStudyAlarms,
-  scheduleNativeSnoozeAlarm,
-} from "../lib/nativeAlarms.js";
+import { isNativeCapacitorRuntime } from "../lib/nativePlatform.js";
 import { fetchWithTimeout } from "./fetchWithTimeout.js";
+
+const isNativeAlarmPlatform = () => isNativeCapacitorRuntime();
 
 const FIRED_REMINDERS_STORAGE_KEY = "apex_fired_reminders_log_v2";
 const SNOOZED_REMINDERS_STORAGE_KEY = "apex_snoozed_reminders_v1";
@@ -347,11 +345,15 @@ export function addSnoozedReminder({ title, body, delayMinutes = 10 }) {
       localStorage.setItem(SNOOZED_REMINDERS_STORAGE_KEY, JSON.stringify(list));
     }
     if (isNativeAlarmPlatform()) {
-      scheduleNativeSnoozeAlarm({
-        title: item.title,
-        body: item.body,
-        delayMinutes,
-      }).catch(() => {});
+      import("../lib/nativeAlarms.js")
+        .then(({ scheduleNativeSnoozeAlarm }) =>
+          scheduleNativeSnoozeAlarm({
+            title: item.title,
+            body: item.body,
+            delayMinutes,
+          })
+        )
+        .catch(() => {});
     }
     syncLocalNotificationsWithSW({ force: true, immediate: true });
     return item;
@@ -1125,7 +1127,11 @@ export function syncLocalNotificationsWithSW(options = {}) {
         preScheduleTimestampTriggers(reminders).catch(() => {});
 
         if (isNativeAlarmPlatform()) {
-          scheduleAllNativeStudyAlarms({ force: Boolean(options.force) }).catch(() => {});
+          import("../lib/nativeAlarms.js")
+            .then(({ scheduleAllNativeStudyAlarms }) =>
+              scheduleAllNativeStudyAlarms({ force: Boolean(options.force) })
+            )
+            .catch(() => {});
         }
 
         if (!isNativeAlarmPlatform() && typeof navigator !== "undefined" && "serviceWorker" in navigator) {

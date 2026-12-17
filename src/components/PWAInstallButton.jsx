@@ -1,14 +1,23 @@
 import { useState } from "react";
 import { Download, Smartphone, CheckCircle, X, Share2, PlusSquare } from "lucide-react";
 import { usePWAInstall } from "@/lib/usePWAInstall";
+import { isNativeCapacitorRuntime } from "@/lib/nativePlatform";
 
 export function PWAInstallButton({ variant = "header" }) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
   const [installSuccess, setInstallSuccess] = useState(false);
 
-  // If already installed and running standalone
-  if (isInstalled) {
+  const isStandaloneOrNative =
+    isInstalled ||
+    isNativeCapacitorRuntime() ||
+    (typeof window !== "undefined" &&
+      (Boolean(window.Capacitor?.isNativePlatform?.()) ||
+        Boolean(window.matchMedia?.("(display-mode: standalone)")?.matches) ||
+        window.navigator?.standalone === true));
+
+  // If already installed (native Capacitor APK or standalone PWA mode)
+  if (isStandaloneOrNative) {
     if (variant === "settings") {
       return (
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">

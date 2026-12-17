@@ -284,20 +284,39 @@ export async function getFirebaseAuthContext() {
   }
 }
 
+const NOTIF_DEFAULTS_MIGRATED_KEY = "apex_notif_defaults_v2";
+const APP_NOTIF_EXPLICIT_OPT_OUT_KEY = "apex_app_notif_user_opt_out_v1";
+const GOAL_REMINDERS_EXPLICIT_OPT_OUT_KEY = "apex_goal_reminders_user_opt_out_v1";
+
+function ensureDefaultNotificationPrefs() {
+  if (typeof window === "undefined") return;
+  try {
+    if (localStorage.getItem(NOTIF_DEFAULTS_MIGRATED_KEY) !== "1") {
+      if (localStorage.getItem(APP_NOTIF_EXPLICIT_OPT_OUT_KEY) !== "true") {
+        localStorage.setItem("app_notifications_enabled", "true");
+      }
+      if (localStorage.getItem(GOAL_REMINDERS_EXPLICIT_OPT_OUT_KEY) !== "true") {
+        localStorage.setItem("goal_reminders_enabled", "true");
+      }
+      localStorage.setItem(NOTIF_DEFAULTS_MIGRATED_KEY, "1");
+    } else {
+      if (localStorage.getItem("app_notifications_enabled") === null) {
+        localStorage.setItem("app_notifications_enabled", "true");
+      }
+      if (localStorage.getItem("goal_reminders_enabled") === null) {
+        localStorage.setItem("goal_reminders_enabled", "true");
+      }
+    }
+  } catch {}
+}
+
 /**
  * Initialize default notification preferences to true and attach automatic
  * first-interaction permission + Web Push + FCM subscription listener.
  */
 function ensureAlwaysOnNotificationsInitialized() {
   if (typeof window === "undefined") return;
-  try {
-    if (localStorage.getItem("app_notifications_enabled") === null) {
-      localStorage.setItem("app_notifications_enabled", "true");
-    }
-    if (localStorage.getItem("goal_reminders_enabled") === null) {
-      localStorage.setItem("goal_reminders_enabled", "true");
-    }
-  } catch {}
+  ensureDefaultNotificationPrefs();
 
   if (_autoSubInitialized || isNativeCapacitor()) return;
   _autoSubInitialized = true;
@@ -338,6 +357,7 @@ function ensureAlwaysOnNotificationsInitialized() {
 }
 
 if (typeof window !== "undefined") {
+  ensureDefaultNotificationPrefs();
   setTimeout(() => {
     try {
       ensureAlwaysOnNotificationsInitialized();
@@ -347,6 +367,7 @@ if (typeof window !== "undefined") {
 
 export function isAppNotificationsEnabled() {
   try {
+    ensureDefaultNotificationPrefs();
     const val = localStorage.getItem("app_notifications_enabled");
     return val !== null ? JSON.parse(val) !== false : true;
   } catch {
@@ -357,6 +378,12 @@ export function isAppNotificationsEnabled() {
 export function setAppNotificationsEnabled(enabled) {
   const boolVal = Boolean(enabled);
   try {
+    localStorage.setItem(NOTIF_DEFAULTS_MIGRATED_KEY, "1");
+    if (!boolVal) {
+      localStorage.setItem(APP_NOTIF_EXPLICIT_OPT_OUT_KEY, "true");
+    } else {
+      localStorage.removeItem(APP_NOTIF_EXPLICIT_OPT_OUT_KEY);
+    }
     localStorage.setItem("app_notifications_enabled", JSON.stringify(boolVal));
     StorageManager.setItem("app_notifications_enabled", boolVal, { showToast: false });
     if (!boolVal && !isNativeCapacitor() && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -373,6 +400,7 @@ export function setAppNotificationsEnabled(enabled) {
 
 export function isGoalRemindersEnabled() {
   try {
+    ensureDefaultNotificationPrefs();
     const val = localStorage.getItem("goal_reminders_enabled");
     return val !== null ? JSON.parse(val) !== false : true;
   } catch {
@@ -383,6 +411,12 @@ export function isGoalRemindersEnabled() {
 export function setGoalRemindersEnabled(enabled) {
   const boolVal = Boolean(enabled);
   try {
+    localStorage.setItem(NOTIF_DEFAULTS_MIGRATED_KEY, "1");
+    if (!boolVal) {
+      localStorage.setItem(GOAL_REMINDERS_EXPLICIT_OPT_OUT_KEY, "true");
+    } else {
+      localStorage.removeItem(GOAL_REMINDERS_EXPLICIT_OPT_OUT_KEY);
+    }
     localStorage.setItem("goal_reminders_enabled", JSON.stringify(boolVal));
     StorageManager.setItem("goal_reminders_enabled", boolVal, { showToast: false });
     window.dispatchEvent(

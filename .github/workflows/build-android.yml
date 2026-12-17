@@ -59,6 +59,97 @@ jobs:
             npx cap add android
           fi
 
+      - name: Generate & apply Android launcher icon from public/icon-512.png
+        run: |
+          set -e
+          SOURCE_ICON=""
+          for candidate in public/icon-512.png public/pwa-512x512.png public/pwa-maskable-512x512.png public/apple-touch-icon.png; do
+            if [ -f "$candidate" ]; then
+              SOURCE_ICON="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SOURCE_ICON" ]; then
+            echo "ERROR: No app icon PNG found in public/"
+            exit 1
+          fi
+          echo "Using app icon source: $SOURCE_ICON"
+
+          npm install --no-save --no-audit --no-fund @capacitor/assets
+
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const sharp = require("sharp");
+            const src = process.argv[1];
+            (async () => {
+              fs.mkdirSync("assets", { recursive: true });
+              await sharp(src)
+                .resize(1024, 1024, { fit: "contain", background: { r: 17, g: 24, b: 39, alpha: 0 } })
+                .png()
+                .toFile(path.join("assets", "icon-only.png"));
+
+              const fgInner = await sharp(src)
+                .resize(700, 700, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+                .png()
+                .toBuffer();
+              await sharp({
+                create: { width: 1024, height: 1024, channels: 4, background: { r: 17, g: 24, b: 39, alpha: 1 } }
+              })
+                .composite([{ input: fgInner, gravity: "center" }])
+                .png()
+                .toFile(path.join("assets", "icon-foreground.png"));
+
+              await sharp({
+                create: { width: 1024, height: 1024, channels: 4, background: { r: 17, g: 24, b: 39, alpha: 1 } }
+              })
+                .png()
+                .toFile(path.join("assets", "icon-background.png"));
+
+              const splashLogo = await sharp(src)
+                .resize(512, 512, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+                .png()
+                .toBuffer();
+              await sharp({
+                create: { width: 2732, height: 2732, channels: 4, background: { r: 17, g: 24, b: 39, alpha: 1 } }
+              })
+                .composite([{ input: splashLogo, gravity: "center" }])
+                .png()
+                .toFile(path.join("assets", "splash.png"));
+            })();
+          ' "$SOURCE_ICON"
+
+          npx @capacitor/assets generate --android --iconBackgroundColor '#111827' --splashBackgroundColor '#111827'
+
+          # Ensure legacy mipmap-*/ic_launcher.png and ic_launcher_round.png also match our exact icon
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const sharp = require("sharp");
+            const src = process.argv[1];
+            const densities = [
+              ["mipmap-mdpi", 48],
+              ["mipmap-hdpi", 72],
+              ["mipmap-xhdpi", 96],
+              ["mipmap-xxhdpi", 144],
+              ["mipmap-xxxhdpi", 192],
+            ];
+            (async () => {
+              for (const [dir, size] of densities) {
+                const outDir = path.join("android", "app", "src", "main", "res", dir);
+                fs.mkdirSync(outDir, { recursive: true });
+                const buf = await sharp(src).resize(size, size, { fit: "cover" }).png().toBuffer();
+                fs.writeFileSync(path.join(outDir, "ic_launcher.png"), buf);
+                const radius = Math.floor(size / 2);
+                const circleMask = Buffer.from(`<svg width="${size}" height="${size}"><circle cx="${radius}" cy="${radius}" r="${radius}" fill="white"/></svg>`);
+                const roundBuf = await sharp(buf).composite([{ input: circleMask, blend: "dest-in" }]).png().toBuffer();
+                fs.writeFileSync(path.join(outDir, "ic_launcher_round.png"), roundBuf);
+              }
+            })();
+          ' "$SOURCE_ICON"
+
+          rm -rf assets
+
       - name: Copy native Strict Study Blocker Kotlin files & patch Android project
         run: |
           set -e

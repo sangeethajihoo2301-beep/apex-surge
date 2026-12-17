@@ -64,13 +64,7 @@ import {
   getInstalledAppVersion,
   getPendingUpdateInfo,
 } from "@/lib/nativeUpdater";
-import {
-  isNativeAlarmPlatform,
-  getNativeAlarmStatus,
-  scheduleAllNativeStudyAlarms,
-  scheduleNativeTestAlarm,
-  openNativeExactAlarmSettings,
-} from "@/lib/nativeAlarms";
+import { isNativeCapacitorRuntime } from "@/lib/nativePlatform";
 import {
   StrictStudyBlocker,
   getSavedStrictBlockerConfig,
@@ -271,8 +265,9 @@ export function SettingsModal({ open, onClose }) {
         }));
       })
       .catch(() => {});
-    if (isNativeAlarmPlatform()) {
-      getNativeAlarmStatus()
+    if (isNativeCapacitorRuntime()) {
+      import("@/lib/nativeAlarms")
+        .then(({ getNativeAlarmStatus }) => getNativeAlarmStatus())
         .then((status) => setNativeAlarmStatus((prev) => ({ ...prev, ...status })))
         .catch(() => {});
     }
@@ -344,6 +339,7 @@ export function SettingsModal({ open, onClose }) {
   async function handleResyncNativeAlarms() {
     setNativeAlarmStatus((prev) => ({ ...prev, syncing: true }));
     try {
+      const { scheduleAllNativeStudyAlarms, getNativeAlarmStatus } = await import("@/lib/nativeAlarms");
       const res = await scheduleAllNativeStudyAlarms({ force: true, requestPermission: true });
       const latest = await getNativeAlarmStatus();
       setNativeAlarmStatus({ ...latest, syncing: false });
@@ -360,6 +356,7 @@ export function SettingsModal({ open, onClose }) {
   }
 
   async function handleTestNativeAlarm() {
+    const { scheduleNativeTestAlarm } = await import("@/lib/nativeAlarms");
     const res = await scheduleNativeTestAlarm(10);
     if (res?.success) {
       toast.success("⏳ 10s offline Android alarm armed! Close or lock the phone to verify.");
@@ -416,17 +413,28 @@ export function SettingsModal({ open, onClose }) {
     setTriggerSchedule(getTodayGoalTriggerSchedule());
     if (next) {
       toast.success("✓ App notifications & reminders turned ON!");
-      requestNotificationPermission()
-        .then(async (res) => {
-          setPermStatus(res);
-          await registerServiceWorker().catch(() => {});
-          if (res === "granted") {
-            await subscribeToWebPushAndSyncWithServer().catch(() => {});
-          }
-          syncLocalNotificationsWithSW({ force: true, immediate: true });
-          refreshPushDiagnostics();
-        })
-        .catch(() => {});
+      if (isNativeCapacitorRuntime()) {
+        import("@/lib/nativeAlarms")
+          .then(async ({ scheduleAllNativeStudyAlarms, getNativeAlarmStatus }) => {
+            await scheduleAllNativeStudyAlarms({ force: true, requestPermission: true });
+            const latest = await getNativeAlarmStatus();
+            setNativeAlarmStatus((prev) => ({ ...prev, ...latest }));
+            if (latest?.permission) setPermStatus(latest.permission);
+          })
+          .catch(() => {});
+      } else {
+        requestNotificationPermission()
+          .then(async (res) => {
+            setPermStatus(res);
+            await registerServiceWorker().catch(() => {});
+            if (res === "granted") {
+              await subscribeToWebPushAndSyncWithServer().catch(() => {});
+            }
+            syncLocalNotificationsWithSW({ force: true, immediate: true });
+            refreshPushDiagnostics();
+          })
+          .catch(() => {});
+      }
     } else {
       syncLocalNotificationsWithSW({ force: true, immediate: true });
       toast.info("App notifications turned OFF.");
@@ -441,17 +449,28 @@ export function SettingsModal({ open, onClose }) {
     if (next) {
       setAppNotifEnabledState(true);
       setAppNotificationsEnabled(true);
-      requestNotificationPermission()
-        .then(async (res) => {
-          setPermStatus(res);
-          await registerServiceWorker().catch(() => {});
-          if (res === "granted") {
-            await subscribeToWebPushAndSyncWithServer().catch(() => {});
-          }
-          syncLocalNotificationsWithSW({ force: true, immediate: true });
-          refreshPushDiagnostics();
-        })
-        .catch(() => {});
+      if (isNativeCapacitorRuntime()) {
+        import("@/lib/nativeAlarms")
+          .then(async ({ scheduleAllNativeStudyAlarms, getNativeAlarmStatus }) => {
+            await scheduleAllNativeStudyAlarms({ force: true, requestPermission: true });
+            const latest = await getNativeAlarmStatus();
+            setNativeAlarmStatus((prev) => ({ ...prev, ...latest }));
+            if (latest?.permission) setPermStatus(latest.permission);
+          })
+          .catch(() => {});
+      } else {
+        requestNotificationPermission()
+          .then(async (res) => {
+            setPermStatus(res);
+            await registerServiceWorker().catch(() => {});
+            if (res === "granted") {
+              await subscribeToWebPushAndSyncWithServer().catch(() => {});
+            }
+            syncLocalNotificationsWithSW({ force: true, immediate: true });
+            refreshPushDiagnostics();
+          })
+          .catch(() => {});
+      }
     } else {
       syncLocalNotificationsWithSW({ force: true, immediate: true });
     }
@@ -860,7 +879,11 @@ export function SettingsModal({ open, onClose }) {
                   {nativeAlarmStatus.exactAlarm !== "granted" && (
                     <button
                       type="button"
-                      onClick={() => openNativeExactAlarmSettings()}
+                      onClick={() => {
+                        import("@/lib/nativeAlarms")
+                          .then(({ openNativeExactAlarmSettings }) => openNativeExactAlarmSettings())
+                          .catch(() => {});
+                      }}
                       className="h-8 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3 transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
                       <Bell className="w-3.5 h-3.5" />

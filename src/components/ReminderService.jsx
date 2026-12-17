@@ -18,7 +18,7 @@ import {
   markTaskNotifiedToday,
 } from "@/utils/localReminderEngine";
 import { unlockAlertAudio } from "@/utils/audioSingleton";
-import { isNativeAlarmPlatform } from "@/lib/nativeAlarms";
+import { isNativeCapacitorRuntime as isNativeAlarmPlatform } from "@/lib/nativePlatform";
 
 export { parseGoalStartTime24h };
 

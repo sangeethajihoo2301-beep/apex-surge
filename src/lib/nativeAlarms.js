@@ -690,7 +690,7 @@ export async function getNativeAlarmStatus() {
 /**
  * Boot native Android offline study alarms & action handlers.
  */
-export function initNativeStudyAlarms() {
+export function initNativeStudyAlarms({ skipInitialSchedule = false } = {}) {
   if (!isNativeAlarmPlatform() || _nativeAlarmsInitialized) {
     return () => {};
   }
@@ -732,15 +732,19 @@ export function initNativeStudyAlarms() {
     })
     .catch(() => {});
 
-  const bootTimer = setTimeout(() => {
-    if (!disposed) {
-      scheduleAllNativeStudyAlarms({ requestPermission: true }).catch(() => {});
-    }
-  }, 0);
+  const bootTimer = skipInitialSchedule
+    ? null
+    : setTimeout(() => {
+        if (!disposed) {
+          scheduleAllNativeStudyAlarms({ force: true, requestPermission: true }).catch(() => {});
+        }
+      }, 0);
 
   return () => {
     disposed = true;
-    clearTimeout(bootTimer);
+    if (bootTimer) {
+      clearTimeout(bootTimer);
+    }
     if (_actionListenerHandle && typeof _actionListenerHandle.remove === "function") {
       _actionListenerHandle.remove().catch(() => {});
       _actionListenerHandle = null;

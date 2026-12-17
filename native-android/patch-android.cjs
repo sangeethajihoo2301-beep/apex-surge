@@ -39,6 +39,19 @@ const serviceXml = [
 if (!manifest.includes('StrictStudyAccessibilityService')) {
   manifest = manifest.replace('</application>', `${serviceXml}    </application>`);
 }
+
+// Ensure android:icon and android:roundIcon point cleanly to our generated launcher mipmaps
+if (/android:icon="[^"]*"/.test(manifest)) {
+  manifest = manifest.replace(/android:icon="[^"]*"/, 'android:icon="@mipmap/ic_launcher"');
+} else {
+  manifest = manifest.replace('<application', '<application\n        android:icon="@mipmap/ic_launcher"');
+}
+if (/android:roundIcon="[^"]*"/.test(manifest)) {
+  manifest = manifest.replace(/android:roundIcon="[^"]*"/, 'android:roundIcon="@mipmap/ic_launcher_round"');
+} else {
+  manifest = manifest.replace('<application', '<application\n        android:roundIcon="@mipmap/ic_launcher_round"');
+}
+
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 // 2. Inject accessibility description string into res/values/strings.xml

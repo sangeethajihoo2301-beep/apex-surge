@@ -39,6 +39,7 @@ import GoogleIcon from "@/components/GoogleIcon";
 import { useAuth } from "@/lib/AuthContext";
 import { useTheme } from "@/lib/useTheme";
 import { useToast } from "@/components/ui/use-toast";
+import { isNativeCapacitorRuntime } from "@/lib/nativePlatform";
 import { compressProfileImage } from "@/utils/imageCompressor";
 import { getStoredProfile, saveStoredProfile } from "@/utils/profileStorage";
 import { idbStore, batchWriteData, setBatchImmediate, flushAllSync } from "@/lib/StorageManager";
@@ -286,11 +287,26 @@ export function ProfileModal({ open, onClose, onOpenSettings }) {
         title: "🔔 App Notifications ON",
         description: "Task alarms, sound chimes, and top banner notifications are active.",
       });
-      requestNotificationPermission()
-        .then((perm) => setNotifPermStatus(perm))
-        .catch(() => {});
-      registerServiceWorker().catch(() => {});
+      if (isNativeCapacitorRuntime()) {
+        import("@/lib/nativeAlarms")
+          .then(async ({ scheduleAllNativeStudyAlarms, getNativeAlarmStatus }) => {
+            await scheduleAllNativeStudyAlarms({ force: true, requestPermission: true });
+            const status = await getNativeAlarmStatus();
+            if (status?.permission) setNotifPermStatus(status.permission);
+          })
+          .catch(() => {});
+      } else {
+        requestNotificationPermission()
+          .then((perm) => setNotifPermStatus(perm))
+          .catch(() => {});
+        registerServiceWorker().catch(() => {});
+      }
     } else {
+      if (isNativeCapacitorRuntime()) {
+        import("@/lib/nativeAlarms")
+          .then(({ cancelAllNativeStudyAlarms }) => cancelAllNativeStudyAlarms())
+          .catch(() => {});
+      }
       toast({
         title: "🔕 App Notifications OFF",
         description: "Study reminders have been muted.",
@@ -305,10 +321,24 @@ export function ProfileModal({ open, onClose, onOpenSettings }) {
     if (next) {
       setAppNotifEnabled(true);
       setAppNotificationsEnabled(true);
-      requestNotificationPermission()
-        .then((perm) => setNotifPermStatus(perm))
+      if (isNativeCapacitorRuntime()) {
+        import("@/lib/nativeAlarms")
+          .then(async ({ scheduleAllNativeStudyAlarms, getNativeAlarmStatus }) => {
+            await scheduleAllNativeStudyAlarms({ force: true, requestPermission: true });
+            const status = await getNativeAlarmStatus();
+            if (status?.permission) setNotifPermStatus(status.permission);
+          })
+          .catch(() => {});
+      } else {
+        requestNotificationPermission()
+          .then((perm) => setNotifPermStatus(perm))
+          .catch(() => {});
+        registerServiceWorker().catch(() => {});
+      }
+    } else if (isNativeCapacitorRuntime()) {
+      import("@/lib/nativeAlarms")
+        .then(({ scheduleAllNativeStudyAlarms }) => scheduleAllNativeStudyAlarms({ force: true }))
         .catch(() => {});
-      registerServiceWorker().catch(() => {});
     }
     toast({
       title: next ? "🎯 Goal Reminders ON" : "Goal Reminders OFF",
@@ -354,7 +384,14 @@ export function ProfileModal({ open, onClose, onOpenSettings }) {
     if (!open) return;
     setAppNotifEnabled(isAppNotificationsEnabled());
     setGoalRemindersEnabledState(isGoalRemindersEnabled());
-    if (typeof Notification !== "undefined") {
+    if (isNativeCapacitorRuntime()) {
+      import("@/lib/nativeAlarms")
+        .then(({ getNativeAlarmStatus }) => getNativeAlarmStatus())
+        .then((status) => {
+          if (status?.permission) setNotifPermStatus(status.permission);
+        })
+        .catch(() => {});
+    } else if (typeof Notification !== "undefined") {
       setNotifPermStatus(Notification.permission);
     }
     const timer = setTimeout(() => {
