@@ -75,7 +75,7 @@ jobs:
           fi
           echo "Using app icon source: $SOURCE_ICON"
 
-          npm install --no-save --no-audit --no-fund @capacitor/assets
+          npm install --no-save --no-audit --no-fund @capacitor/assets sharp
 
           node -e '
             const fs = require("fs");

@@ -466,7 +466,6 @@ export function AppLayout() {
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <PWAInstallButton variant="header" />
               <div className="flex items-center gap-1 px-1.5 py-1" title="Study Streak">
                 <Flame className="w-3.5 h-3.5 text-orange-500" />
                 <span className="text-xs font-bold tabular-nums text-foreground">{streak}</span>
