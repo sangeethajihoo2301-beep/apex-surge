@@ -287,10 +287,22 @@ export function SettingsModal({ open, onClose }) {
     const onKeyDown = (e) => {
       if (e.key === "Escape") onClose?.();
     };
+    const onOtaReady = (e) => {
+      const pending = e?.detail || getPendingUpdateInfo();
+      if (pending?.id) {
+        setUpdateCheckState((prev) => ({
+          ...prev,
+          pendingBundle: pending,
+          message: `Update v${pending.version} downloaded and ready to apply.`,
+        }));
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("apex-ota-update-ready", onOtaReady);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("apex-ota-update-ready", onOtaReady);
     };
   }, [open, geminiKey, groqKey, onClose]);
 
@@ -325,11 +337,13 @@ export function SettingsModal({ open, onClose }) {
   async function handleApplyPendingUpdate() {
     setUpdateCheckState((prev) => ({ ...prev, applying: true }));
     try {
-      const res = await applyPendingAppUpdate();
+      const res = await applyPendingAppUpdate(null, { allowForeground: true });
       if (res?.applied) {
         toast.success(`Applying update v${res.version || ""}...`);
-      } else {
+      } else if (res?.reason === "deferred_until_background") {
         toast.info("Update will apply automatically on next app pause or restart.");
+      } else {
+        toast.error(res?.reason ? `Could not apply update: ${res.reason}` : "Could not apply update right now.");
       }
     } finally {
       setUpdateCheckState((prev) => ({ ...prev, applying: false }));
